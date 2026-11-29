@@ -7,6 +7,7 @@ export * from "./daily-cash-counts";
 export * from "./goods-receipts";
 export * from "./login-failures";
 export * from "./medicines";
+export * from "./money-back-acknowledgements";
 export * from "./organizations";
 export * from "./role-permissions";
 export * from "./roles";

@@ -155,6 +155,13 @@
       "when": 1795968471705,
       "tag": "0021_legal_lady_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795969336737,
+      "tag": "0022_redundant_karma",
+      "breakpoints": true
     }
   ]
 }

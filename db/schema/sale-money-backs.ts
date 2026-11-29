@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -62,6 +63,7 @@ export const saleMoneyBacks = pgTable(
       columns: [table.medicineId, table.organizationId],
       foreignColumns: [medicines.id, medicines.organizationId],
     }),
+    unique("sale_money_backs_id_branch_id_unique").on(table.id, table.branchId),
     check(
       "sale_money_backs_method_check",
       sql`${table.method} in ('cash', 'momo')`,
