@@ -27,6 +27,8 @@ if (!isLocalTestDatabase || !testDatabaseUrl) {
 
 export default defineConfig({
   test: {
+    // Integration files share one database and install failure triggers on audit_events and login_failures. They must run one at a time.
+    fileParallelism: false,
     env: { DATABASE_URL: testDatabaseUrl },
     globalSetup: ["./scripts/reset-test-db.ts"],
   },
