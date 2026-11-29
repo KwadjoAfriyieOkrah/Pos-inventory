@@ -142,6 +142,11 @@ export async function recordCashMoneyBack(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  const occurredAt = new Date(input.occurredAt);
+  // A date mismatch is an entry error the pharmacist fixes now, not a suspicious match, so it is rejected rather than flagged.
+  if (accraToday(occurredAt) !== accraToday()) {
+    throw new SaleValidationError("A money-back must be dated today.");
+  }
   const parsed = cashSchema.safeParse(input);
   if (!parsed.success) throw firstIssue(parsed.error);
   const value = parsed.data;
@@ -248,6 +253,11 @@ export async function recordMomoMoneyBack(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  const occurredAt = new Date(input.occurredAt);
+  // A date mismatch is an entry error the pharmacist fixes now, not a suspicious match, so it is rejected rather than flagged.
+  if (accraToday(occurredAt) !== accraToday()) {
+    throw new SaleValidationError("A money-back must be dated today.");
+  }
   const parsed = momoSchema.safeParse(input);
   if (!parsed.success) throw firstIssue(parsed.error);
   const value = parsed.data;

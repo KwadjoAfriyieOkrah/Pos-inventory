@@ -537,4 +537,69 @@ describe("money backs", () => {
     expect(report.flagged[0]?.amountPesewas).toBe(7000);
     expect(report.flagged[0]?.flagReason).toBe("No MoMo sale matches this ID.");
   });
+
+  it("j: a cash entry dated yesterday is rejected and writes no row", async () => {
+    const context = await createContext({ limitPesewas: 10000 });
+    const batch = await createBatch(context, 50);
+    const sale = await createSaleFixture(context, batch, {
+      totalPesewas: 5000,
+      quantity: 5,
+    });
+    await autoVoid(context, sale.saleId);
+
+    const error = await captureError(() =>
+      recordCashMoneyBack(context.scope, context.access, {
+        saleNumber: sale.saleNumber,
+        occurredAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        amountPesewas: sale.totalPesewas,
+      }),
+    );
+
+    expect((error as Error).message).toBe("A money-back must be dated today.");
+    expect(await moneyBackRows(sale.saleId)).toHaveLength(0);
+  });
+
+  it("k: a MoMo entry dated yesterday is rejected and writes no row", async () => {
+    const context = await createContext({ limitPesewas: 10000 });
+    const batch = await createBatch(context, 50);
+    const originalReference = `ORIG-${randomUUID().slice(0, 12)}`;
+    const sale = await createSaleFixture(context, batch, {
+      totalPesewas: 5000,
+      quantity: 5,
+      paymentMethod: "momo",
+      reference: originalReference,
+    });
+    await autoVoid(context, sale.saleId);
+
+    const error = await captureError(() =>
+      recordMomoMoneyBack(context.scope, context.access, {
+        originalReference,
+        refundReference: `REF-${randomUUID().slice(0, 12)}`,
+        occurredAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        medicineId: sale.medicineId,
+        amountPesewas: sale.totalPesewas,
+      }),
+    );
+
+    expect((error as Error).message).toBe("A money-back must be dated today.");
+    expect(await moneyBackRows(sale.saleId)).toHaveLength(0);
+  });
+
+  it("l: a cash entry dated now with an approved void is matched", async () => {
+    const context = await createContext({ limitPesewas: 10000 });
+    const batch = await createBatch(context, 50);
+    const sale = await createSaleFixture(context, batch, {
+      totalPesewas: 5000,
+      quantity: 5,
+    });
+    await autoVoid(context, sale.saleId);
+
+    const result = await recordCashMoneyBack(context.scope, context.access, {
+      saleNumber: sale.saleNumber,
+      occurredAt: new Date(),
+      amountPesewas: sale.totalPesewas,
+    });
+
+    expect(result.status).toBe("matched");
+  });
 });
