@@ -3,6 +3,7 @@ export * from "./batches";
 export * from "./branch-sale-counters";
 export * from "./branch-settings";
 export * from "./branches";
+export * from "./daily-cash-counts";
 export * from "./goods-receipts";
 export * from "./login-failures";
 export * from "./medicines";
