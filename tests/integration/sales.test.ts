@@ -15,6 +15,7 @@ import {
   saleLines,
   sales,
   stockMovements,
+  stockQuarantine,
   userBranchAssignments,
   users,
 } from "../../db/schema";
@@ -637,6 +638,42 @@ describe("sales", () => {
     expect(await paymentCount(fixture)).toBe(0);
     expect(await movementCount(fixture)).toBe(movementBaseline);
     expect((await getBatch(batchId)).quantityOnHand).toBe(2);
+  });
+
+  it("held quarantine units are not sold", async () => {
+    const fixture = await createFixture();
+    const medicine = await createMedicine(fixture, "quarantine", 1250);
+    const batchId = await seedBatch(fixture, medicine.id, {
+      expiryDate: FUTURE_EXPIRY,
+      quantityOnHand: 10,
+    });
+    await db.insert(stockQuarantine).values({
+      batchId,
+      branchId: fixture.branchId,
+      organizationId: fixture.organizationId,
+      quantity: 4,
+      status: "held",
+      reason: "smoke test hold",
+      createdBy: fixture.cashierId,
+      decidedBy: null,
+      decidedAt: null,
+    });
+
+    const error = await captureError(() =>
+      completeSale(
+        fixture.scope,
+        fixture.access,
+        cashInput(randomUUID(), medicine.id, "7", "100.00"),
+      ),
+    );
+    expectSaleError(error, `Not enough stock for ${medicine.name}.`);
+
+    await completeSale(
+      fixture.scope,
+      fixture.access,
+      cashInput(randomUUID(), medicine.id, "6", "100.00"),
+    );
+    expect((await getBatch(batchId)).quantityOnHand).toBe(4);
   });
 
   it("treats a repeated idempotency key as one sale and one movement set", async () => {

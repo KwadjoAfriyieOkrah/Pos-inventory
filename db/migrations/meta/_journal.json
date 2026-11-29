@@ -134,6 +134,13 @@
       "when": 1795626477745,
       "tag": "0018_rapid_garia",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795965728102,
+      "tag": "0019_narrow_thanos",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ export * from "./roles";
 export * from "./sale-voids";
 export * from "./sales";
 export * from "./stock-movements";
+export * from "./stock-quarantine";
 export * from "./terminal-registration-codes";
 export * from "./terminals";
 export * from "./user-branch-assignments";

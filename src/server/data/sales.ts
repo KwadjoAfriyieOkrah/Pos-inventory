@@ -15,6 +15,7 @@ import { toPesewas } from "@/lib/money";
 import { nextSaleNumber } from "@/lib/sale-number";
 import { db } from "@/server/db/client";
 import { PERMISSIONS } from "./permissions";
+import { sellableQuantitySql } from "./sellable";
 import {
   requireBranch,
   type AuthorizedBranch,
@@ -328,6 +329,7 @@ export async function completeSale(
           id: batches.id,
           batchNumber: batches.batchNumber,
           quantityOnHand: batches.quantityOnHand,
+          sellableQuantity: sellableQuantitySql(),
         })
         .from(batches)
         .where(
@@ -336,7 +338,7 @@ export async function completeSale(
             eq(batches.branchId, access.branchId),
             eq(batches.medicineId, line.medicineId),
             gt(batches.expiryDate, today),
-            gt(batches.quantityOnHand, 0),
+            sql`${sellableQuantitySql()} > 0`,
           ),
         )
         .orderBy(asc(batches.expiryDate), asc(batches.batchNumber))
@@ -345,7 +347,7 @@ export async function completeSale(
       let remaining = line.quantity;
       for (const batch of availableBatches) {
         if (remaining === 0) break;
-        const quantity = Math.min(batch.quantityOnHand, remaining);
+        const quantity = Math.min(batch.sellableQuantity, remaining);
         const lineTotalPesewas = medicine.unitPricePesewas * quantity;
         if (!Number.isSafeInteger(lineTotalPesewas)) {
           throw new RangeError("Sale line total exceeds the supported money range.");
