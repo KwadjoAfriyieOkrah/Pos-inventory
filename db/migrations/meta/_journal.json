@@ -141,6 +141,13 @@
       "when": 1795965728102,
       "tag": "0019_narrow_thanos",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795967144875,
+      "tag": "0020_breezy_morlocks",
+      "breakpoints": true
     }
   ]
 }

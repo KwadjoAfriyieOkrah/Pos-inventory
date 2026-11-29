@@ -9,6 +9,7 @@ export * from "./medicines";
 export * from "./organizations";
 export * from "./role-permissions";
 export * from "./roles";
+export * from "./sale-money-backs";
 export * from "./sale-voids";
 export * from "./sales";
 export * from "./stock-movements";
