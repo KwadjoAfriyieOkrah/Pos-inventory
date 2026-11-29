@@ -1,78 +1,84 @@
 # Refunds Design
 
-Status: DRAFT, not approved. No code until the client decisions in section 9 are answered.
+Status: reflects the client decisions. Open items are marked `OPEN` below and collected in section 10.
 
-## 1. Scope v1
+## 1. Scope
 
-- Whole-sale refunds only.
-- Partial and line-level refunds are out of scope.
-- Cash refunds return the sale total, not the tendered amount.
+- Refunds are only allowed while the customer is still on the premises, on the same day as the sale.
+- Whole-sale refunds only. Partial and line-level refunds are out of scope.
+- Cash refunds return the sale total.
+- Medicine taken off the premises cannot be refunded or returned.
 
-## 2. Sellable stock
+## 2. Two paths
 
-Define:
+- Cancelled before handover: use the existing void. Stock returns to sellable at once, and money-back is recorded against the approved void.
+- Handed over, customer still on the premises: use a refund. Money goes back to the customer, and stock goes to quarantine with status `held`.
+
+## 3. Sellable stock
+
+Definition:
 
 `sellable(batch) = quantity_on_hand - held quarantine units for that batch`
 
-Only quarantine rows with status `held` subtract from sellable stock. `released` and `destroyed` rows do not subtract.
+- Only `held` quarantine units subtract from sellable stock; `released` units become sellable, and `destroyed` units do not.
+- Released quarantine units become sellable.
+- Expired units are never released. They go to owner sign-off for destruction.
+- Readers to update, from the audit — sales allocation, stock value, low-stock, expiry totals, dashboard counts. Each shows sellable and held separately:
+  - `src/server/data/sales.ts` (sales allocation)
+  - `src/features/stock/status.ts:56`
+  - `src/features/stock/StockScreen.tsx:126` and `src/features/stock/StockScreen.tsx:139`
+  - `src/features/dashboard/summary.ts:42`
+  - `src/server/data/dashboard.ts:104`
+  - `src/server/data/stock.ts:79` and `src/server/data/stock.ts:108`
 
-Every reader uses this one definition: sales allocation, stock value, low-stock, expiry totals, and dashboard counts. Each place that currently shows one count must show sellable and held separately:
+## 4. Quarantine and write-offs
 
-- `src/server/data/sales.ts` allocation.
-- `src/features/stock/status.ts:56`.
-- `src/features/stock/StockScreen.tsx` lines 126 and 139.
-- `src/features/dashboard/summary.ts:42`.
-- `src/server/data/dashboard.ts:104`.
-- `src/server/data/stock.ts:79` and `src/server/data/stock.ts:108`.
+- Quarantine states: `held`, `released` (manager), `destroyed` (owner sign-off, expired units only).
+- Supplier returns and expired write-offs are stock leaving the shop. They are owner-approved stock-out movements, not quarantine.
+- OPEN: stock-out approval rules for supplier returns are not decided (see section 10).
 
-## 3. Data model (proposed, not yet migrated)
+## 5. MoMo refunds
 
-- Add a `refunds` table with `sale_id`, `branch_id`, `organization_id`, `status`, `reason`, `requested_by`, `approved_by`, timestamps, and append-only behavior like `sale_voids`.
-- Add a `stock_quarantine` table with `refund_id`, `batch_id`, `branch_id`, `organization_id`, `quantity`, `status: held | released | destroyed`, `released_by`, and `decided_at`.
-- Add these `stock_movements.movement_type` values: `refund_in`, `quarantine_release`, `quarantine_destroy`.
-- Each new movement type needs a check-constraint migration, following the 0018 lesson.
+- The pharmacist enters the MoMo refund ID, the original MoMo ID, the time, and the medicine.
+- The system matches only to a sale whose original MoMo reference is exactly that ID and which contains that medicine.
+- No exact match: the entry is flagged for the owner. The system never guesses.
+- Money-back is only accepted against an approved void or an approved whole-sale refund.
 
-## 4. State changes and money
+## 6. Daily cash reconciliation
 
-- Request refund: cashier requests a whole-sale refund using `sale.create`.
-- Approve refund: owner approves using `sale.refund`.
-- Approval creates quarantine rows for the sold units and records a negative cash movement for cash refunds.
-- No stock returns to sellable until release.
-- Reject leaves stock and money unchanged.
+- Expected cash = cash sales minus cash money-back, for the branch and the business day.
+- The pharmacist enters the counted amount. The difference is stored and shown to the owner.
+- OPEN: opening float. Not decided.
 
-## 5. Permissions
+## 7. Permissions
 
-- Request uses `sale.create` with `requireBranch`.
-- Approve uses `sale.refund`.
-- Release uses a permission to be chosen; see section 9.
-- Every decision writes an audit row.
+- Request: `sale.create` with `requireBranch`.
+- Approve refund and void money-back: `sale.refund` (owner).
+- Release quarantine: OPEN — manager or owner, and which permission, is not decided.
+- Expired sign-off: owner.
 
-## 6. Export impact
+## 8. Stock movements
 
-- Refunds, quarantine, and the new movement types must join the export restore set.
-- Restore order must be parent-first.
-- This work must be complete before any refund ships.
+- A refund raises `quantity_on_hand` when the medicine is physically back, and creates a held quarantine row.
+- New movement types need a check-constraint migration, following the 0018 lesson.
 
-## 7. Known gaps
+## 9. Control and risk
 
-- A refund after the stock snapshot restores moves stock and money.
-- The restore check must cover the new tables.
+- The system cannot verify the customer left. The refund form requires the pharmacist to confirm "customer still at the counter."
+- The owner report lists every refund with its time and pharmacist, so misuse is visible.
 
-## 8. Test plan
+## 10. Open items
 
-- Refund request and approval.
-- Allocation skips quarantined units.
-- Release makes units sellable once.
-- Destroy never makes units sellable.
-- Reject leaves stock and money unchanged.
-- Permissions deny cashier approval.
+- OPEN: opening float for cash reconciliation.
+- OPEN: release permission and who holds it (manager or owner, and which permission).
+- OPEN: stock-out approval rules for supplier returns.
 
-## 9. Client decisions
+## 11. Test plan
 
-These are not ours to make; do not code around them:
-
-- (a) May refunds be requested after the day closes?
-- (b) Who releases quarantined stock: pharmacist, owner, or either?
-- (c) Are expired returns destroyed, refunded, or held for review, and who signs off?
-- (d) What does the drawer reconciliation look like for cash refunds?
-- (e) Is a refund allowed for a MoMo sale, and how is the money returned?
+- Void before handover restores sellable stock once.
+- Refund with handover creates held quarantine, not sellable stock.
+- Allocation skips held units.
+- Release makes units sellable once; expired units cannot be released.
+- MoMo entry with no exact match is flagged, not linked.
+- Money-back without an approved void or refund is rejected.
+- Cash reconciliation shows the difference.
