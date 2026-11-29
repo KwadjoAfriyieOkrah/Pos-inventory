@@ -9,3 +9,13 @@ export function formatPesewas(pesewas: number): string {
 
   return `GH₵ ${whole}.${fraction}`;
 }
+
+export function formatSignedPesewas(pesewas: number): string {
+  if (!Number.isSafeInteger(pesewas)) {
+    throw new RangeError("Money amounts must be integer pesewas.");
+  }
+  if (pesewas < 0) {
+    return `-${formatPesewas(-pesewas)}`;
+  }
+  return formatPesewas(pesewas);
+}
