@@ -379,11 +379,8 @@ describe("login rate limiting", () => {
               ];
 
         const results = await Promise.all(calls);
-        expect(
-          results.every(
-            (result) => result.ok === false && reasonOf(result) === "bad_credentials",
-          ),
-        ).toBe(true);
+        const outcomes = results.map((result) => (result.ok ? "ok" : reasonOf(result)));
+        expect(outcomes).toEqual(["bad_credentials", "bad_credentials"]);
       }
 
       const deadlocks = errorSpy.mock.calls.filter(
