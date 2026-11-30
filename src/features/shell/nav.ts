@@ -11,6 +11,8 @@ export const NAV_ITEMS = [
   { label: "Sales history", href: "/sales/history" },
   { label: "Money-backs", href: "/sales/money-backs", permission: PERMISSIONS.saleCreate },
   { label: "Cash count", href: "/sales/cash-count", permission: PERMISSIONS.saleCreate },
+  { label: "Flagged money-backs", href: "/sales/flagged", permission: PERMISSIONS.saleRefund },
+  { label: "Daily report", href: "/sales/daily-report", permission: PERMISSIONS.reportViewBranch },
   { label: "Void approvals", href: "/sales/voids", permission: PERMISSIONS.saleVoid },
   { label: "Stock", href: "/stock" },
   { label: "Dashboard", href: "/dashboard" },
