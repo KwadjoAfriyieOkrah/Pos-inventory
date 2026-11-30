@@ -8,6 +8,7 @@ import {
   branchSettings,
   branches,
   medicines,
+  moneyBackAcknowledgements,
   organizations,
   payments,
   rolePermissions,
@@ -601,5 +602,61 @@ describe("money backs", () => {
     });
 
     expect(result.status).toBe("matched");
+  });
+
+  it("m: daily report shows acknowledgement state for flagged entries", async () => {
+    const context = await createContext();
+    const acknowledgedRef = `ACK-${randomUUID().slice(0, 12)}`;
+    const awaitingRef = `WAIT-${randomUUID().slice(0, 12)}`;
+    const note = "Reviewed by owner";
+
+    await recordMomoMoneyBack(context.scope, context.access, {
+      originalReference: `NOPE-${randomUUID().slice(0, 12)}`,
+      refundReference: acknowledgedRef,
+      occurredAt: new Date(),
+      medicineId: randomUUID(),
+      amountPesewas: 7000,
+    });
+    await recordMomoMoneyBack(context.scope, context.access, {
+      originalReference: `NOPE-${randomUUID().slice(0, 12)}`,
+      refundReference: awaitingRef,
+      occurredAt: new Date(),
+      medicineId: randomUUID(),
+      amountPesewas: 8000,
+    });
+
+    const [acknowledgedRow] = await db
+      .select({ id: saleMoneyBacks.id })
+      .from(saleMoneyBacks)
+      .where(eq(saleMoneyBacks.refundReference, acknowledgedRef));
+    if (!acknowledgedRow) throw new Error("Acknowledged row was not created.");
+
+    await db.insert(moneyBackAcknowledgements).values({
+      id: randomUUID(),
+      organizationId: context.organizationId,
+      branchId: context.branchId,
+      moneyBackId: acknowledgedRow.id,
+      acknowledgedBy: context.userId,
+      note,
+      acknowledgedAt: new Date(),
+    });
+
+    const report = await getDailyMoneyBackReport(
+      context.scope,
+      context.access,
+      accraToday(),
+    );
+    const acknowledged = report.flagged.find(
+      (row) => row.refundReference === acknowledgedRef,
+    );
+    const awaiting = report.flagged.find(
+      (row) => row.refundReference === awaitingRef,
+    );
+
+    expect(report.flaggedCount).toBe(2);
+    expect(acknowledged?.acknowledgedAt).toBeInstanceOf(Date);
+    expect(acknowledged?.acknowledgedNote).toBe(note);
+    expect(awaiting?.acknowledgedAt).toBeNull();
+    expect(awaiting?.acknowledgedNote).toBeNull();
   });
 });

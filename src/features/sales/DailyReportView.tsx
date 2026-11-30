@@ -7,6 +7,8 @@ type DailyReportFlaggedEntry = {
   flagReason: string | null;
   originalReference: string | null;
   refundReference: string | null;
+  acknowledgedAt: Date | null;
+  acknowledgedNote: string | null;
 };
 
 type DailyReportViewProps = {
@@ -32,6 +34,20 @@ const buttonClass =
 function formatOccurredAt(value: Date): string {
   return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Africa/Accra",
+  }).format(value);
+}
+
+function formatAccraDate(value: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeZone: "Africa/Accra",
+  }).format(value);
+}
+
+function formatAccraTime(value: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
     timeStyle: "short",
     timeZone: "Africa/Accra",
   }).format(value);
@@ -152,6 +168,20 @@ export function DailyReportView({
                     value={entry.refundReference ?? "—"}
                   />
                 </div>
+                {entry.acknowledgedAt ? (
+                  <p className="mt-3 text-sm text-stone-600">
+                    Acknowledged on {formatAccraDate(entry.acknowledgedAt)} at{" "}
+                    {formatAccraTime(entry.acknowledgedAt)}, Accra time
+                    {entry.acknowledgedNote ? (
+                      <>
+                        <br />
+                        {entry.acknowledgedNote}
+                      </>
+                    ) : null}
+                  </p>
+                ) : (
+                  <p className="mt-3 text-sm text-stone-600">Awaiting review</p>
+                )}
               </article>
             ))}
           </div>

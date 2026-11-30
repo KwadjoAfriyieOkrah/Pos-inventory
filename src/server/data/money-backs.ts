@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  moneyBackAcknowledgements,
   payments,
   saleLines,
   saleMoneyBacks,
@@ -427,6 +428,8 @@ export async function getDailyMoneyBackReport(
     flagReason: string | null;
     originalReference: string | null;
     refundReference: string | null;
+    acknowledgedAt: Date | null;
+    acknowledgedNote: string | null;
   }[];
   flaggedCount: number;
 }> {
@@ -458,8 +461,14 @@ export async function getDailyMoneyBackReport(
       flagReason: saleMoneyBacks.flagReason,
       originalReference: saleMoneyBacks.originalReference,
       refundReference: saleMoneyBacks.refundReference,
+      acknowledgedAt: moneyBackAcknowledgements.acknowledgedAt,
+      acknowledgedNote: moneyBackAcknowledgements.note,
     })
     .from(saleMoneyBacks)
+    .leftJoin(
+      moneyBackAcknowledgements,
+      eq(moneyBackAcknowledgements.moneyBackId, saleMoneyBacks.id),
+    )
     .where(
       and(
         eq(saleMoneyBacks.organizationId, access.organizationId),
@@ -488,6 +497,8 @@ export async function getDailyMoneyBackReport(
       flagReason: row.flagReason,
       originalReference: row.originalReference,
       refundReference: row.refundReference,
+      acknowledgedAt: row.acknowledgedAt,
+      acknowledgedNote: row.acknowledgedNote,
     }));
 
   return {
