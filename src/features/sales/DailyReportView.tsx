@@ -100,7 +100,7 @@ export function DailyReportView({
           <Metric label="Net" value={formatSignedPesewas(netPesewas)} />
           <Metric
             label="Expected drawer cash"
-            value={formatPesewas(expectedPesewas)}
+            value={formatSignedPesewas(expectedPesewas)}
           />
           <Metric
             label="Counted cash"
