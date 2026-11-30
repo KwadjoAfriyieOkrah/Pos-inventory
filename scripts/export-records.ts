@@ -166,6 +166,60 @@ const saleVoidsColumns = [
   "decision_for",
 ] as const;
 
+const stockQuarantineColumns = [
+  "id",
+  "organization_id",
+  "branch_id",
+  "batch_id",
+  "quantity",
+  "status",
+  "reason",
+  "created_by",
+  "created_at",
+  "decided_by",
+  "decided_at",
+] as const;
+
+const saleMoneyBacksColumns = [
+  "id",
+  "organization_id",
+  "branch_id",
+  "method",
+  "amount_pesewas",
+  "occurred_at",
+  "recorded_by",
+  "match_status",
+  "flag_reason",
+  "sale_id",
+  "void_id",
+  "medicine_id",
+  "original_reference",
+  "refund_reference",
+  "created_at",
+] as const;
+
+const dailyCashCountsColumns = [
+  "id",
+  "organization_id",
+  "branch_id",
+  "business_date",
+  "counted_pesewas",
+  "expected_pesewas",
+  "difference_pesewas",
+  "counted_by",
+  "created_at",
+] as const;
+
+const moneyBackAcknowledgementsColumns = [
+  "id",
+  "organization_id",
+  "branch_id",
+  "money_back_id",
+  "acknowledged_by",
+  "note",
+  "acknowledged_at",
+] as const;
+
 const moneyColumns = new Set([
   "unit_price_pesewas",
   "unit_cost_pesewas",
@@ -173,6 +227,9 @@ const moneyColumns = new Set([
   "total_pesewas",
   "line_total_pesewas",
   "amount_pesewas",
+  "counted_pesewas",
+  "expected_pesewas",
+  "difference_pesewas",
 ]);
 
 const dateColumns = new Set([
@@ -212,7 +269,9 @@ function rowValues(
   return columns.map((column) =>
     column === "created_at" ||
     column === "requested_at" ||
-    column === "decided_at"
+    column === "decided_at" ||
+    column === "occurred_at" ||
+    column === "acknowledged_at"
       ? toIsoOrNull(row[column])
       : row[column],
   );
@@ -424,6 +483,50 @@ async function main(): Promise<void> {
        from sale_voids
        where sale_voids.branch_id = $1::uuid
        order by (sale_voids.decision_for is not null), sale_voids.requested_at asc, sale_voids.id asc`,
+        params: [branchIdResult.data],
+      },
+      {
+        fileName: "stock_quarantine.csv",
+        table: "stock_quarantine",
+        columns: stockQuarantineColumns,
+        sql: `select
+          ${selectList("stock_quarantine", stockQuarantineColumns)}
+        from stock_quarantine
+        where stock_quarantine.branch_id = $1::uuid
+        order by stock_quarantine.created_at asc, stock_quarantine.id asc`,
+        params: [branchIdResult.data],
+      },
+      {
+        fileName: "sale_money_backs.csv",
+        table: "sale_money_backs",
+        columns: saleMoneyBacksColumns,
+        sql: `select
+          ${selectList("sale_money_backs", saleMoneyBacksColumns)}
+        from sale_money_backs
+        where sale_money_backs.branch_id = $1::uuid
+        order by sale_money_backs.occurred_at asc, sale_money_backs.id asc`,
+        params: [branchIdResult.data],
+      },
+      {
+        fileName: "daily_cash_counts.csv",
+        table: "daily_cash_counts",
+        columns: dailyCashCountsColumns,
+        sql: `select
+          ${selectList("daily_cash_counts", dailyCashCountsColumns)}
+        from daily_cash_counts
+        where daily_cash_counts.branch_id = $1::uuid
+        order by daily_cash_counts.business_date asc`,
+        params: [branchIdResult.data],
+      },
+      {
+        fileName: "money_back_acknowledgements.csv",
+        table: "money_back_acknowledgements",
+        columns: moneyBackAcknowledgementsColumns,
+        sql: `select
+          ${selectList("money_back_acknowledgements", moneyBackAcknowledgementsColumns)}
+        from money_back_acknowledgements
+        where money_back_acknowledgements.branch_id = $1::uuid
+        order by money_back_acknowledgements.acknowledged_at asc, money_back_acknowledgements.id asc`,
         params: [branchIdResult.data],
       },
     ];
