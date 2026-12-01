@@ -22,7 +22,7 @@ export const saleVoids = pgTable(
     organizationId: uuid("organization_id").notNull(),
     branchId: uuid("branch_id").notNull(),
     saleId: uuid("sale_id").notNull(),
-    kind: text("kind").notNull(),
+    kind: text("kind").notNull().default("void"),
     status: text("status").notNull(),
     reason: text("reason").notNull(),
     requestedBy: uuid("requested_by").notNull(),

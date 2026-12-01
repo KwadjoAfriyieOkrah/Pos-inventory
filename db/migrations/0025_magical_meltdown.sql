@@ -1,0 +1,1 @@
+ALTER TABLE "sale_voids" ALTER COLUMN "kind" SET DEFAULT 'void';
