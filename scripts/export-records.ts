@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { config } from "dotenv";
 import { Pool } from "pg";
 import { z } from "zod";
@@ -289,30 +290,15 @@ function exportCsv(
   );
 }
 
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const branchId = args[args.indexOf("--branch-id") + 1];
+export async function exportRecords(
+  databaseUrl: string,
+  branchId: string,
+  targetDirectory: string,
+): Promise<void> {
   const branchIdResult = z.string().uuid().safeParse(branchId);
   if (!branchIdResult.success) {
-    console.error("Usage: npm run records:export -- --branch-id <uuid>");
-    process.exit(2);
+    throw new Error("branchId must be a UUID");
   }
-
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) fail();
-
-  let databaseName: string;
-  try {
-    databaseName = new URL(databaseUrl).pathname.replace(/^\/+/, "");
-  } catch {
-    fail();
-  }
-
-  if (databaseName !== "pos_dev" && databaseName !== "pos_demo") fail();
-
-  const timestamp = accraTimestamp(new Date());
-  const targetDirectory = join("exports", databaseName, timestamp);
-  if (existsSync(targetDirectory)) fail();
 
   const pool = new Pool({ connectionString: databaseUrl });
   pool.on("error", () => console.error("unavailable"));
@@ -326,7 +312,7 @@ async function main(): Promise<void> {
       [branchIdResult.data],
     );
     const branch = branchResult.rows[0];
-    if (!branch) fail();
+    if (!branch) throw new Error("Branch not found");
     const organizationId = branch.organization_id as string;
 
     const exportSpecs = [
@@ -531,7 +517,7 @@ async function main(): Promise<void> {
       },
     ];
 
-    mkdirSync(join("exports", databaseName), { recursive: true });
+    mkdirSync(dirname(targetDirectory), { recursive: true });
     mkdirSync(targetDirectory);
 
     for (const spec of exportSpecs) {
@@ -543,13 +529,46 @@ async function main(): Promise<void> {
       exportSpecs.map((spec) => spec.fileName).join("\n") + "\n",
     );
 
-    console.log(databaseName);
   } finally {
     await pool.end();
   }
 }
 
-main().catch(() => {
-  console.error("unavailable");
-  process.exit(1);
-});
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const branchId = args[args.indexOf("--branch-id") + 1];
+  const branchIdResult = z.string().uuid().safeParse(branchId);
+  if (!branchIdResult.success) {
+    console.error("Usage: npm run records:export -- --branch-id <uuid>");
+    process.exit(2);
+  }
+
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) fail();
+
+  let databaseName: string;
+  try {
+    databaseName = new URL(databaseUrl).pathname.replace(/^\/+/, "");
+  } catch {
+    fail();
+  }
+
+  if (databaseName !== "pos_dev" && databaseName !== "pos_demo") fail();
+
+  const timestamp = accraTimestamp(new Date());
+  const targetDirectory = join("exports", databaseName, timestamp);
+  if (existsSync(targetDirectory)) fail();
+
+  await exportRecords(databaseUrl, branchIdResult.data, targetDirectory);
+  console.log(databaseName);
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  main().catch(() => {
+    console.error("unavailable");
+    process.exit(1);
+  });
+}
