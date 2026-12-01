@@ -443,6 +443,47 @@ describe("refunds", () => {
     expect(await batchQuantity(batch.batchId)).toBe(12);
   });
 
+  it("rejects a return that covers only one line of a two-line sale", async () => {
+    const context = await createContext();
+    const firstBatch = await createBatch(context, 10);
+    const secondBatch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, firstBatch, 2);
+    const totalPesewas = sale.totalPesewas + 1000;
+
+    await db
+      .update(sales)
+      .set({ totalPesewas })
+      .where(eq(sales.id, sale.saleId));
+    await db
+      .update(payments)
+      .set({ amountPesewas: totalPesewas })
+      .where(eq(payments.saleId, sale.saleId));
+    await db.insert(saleLines).values({
+      id: randomUUID(),
+      saleId: sale.saleId,
+      medicineId: secondBatch.medicineId,
+      batchId: secondBatch.batchId,
+      quantity: 1,
+      unitPricePesewas: 1000,
+      lineTotalPesewas: 1000,
+    });
+
+    expectFailure(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+      "Refunds must cover the whole sale.",
+    );
+    expect(await saleVoidRows(sale.saleId)).toHaveLength(0);
+    expect(await quarantineRows(firstBatch.batchId)).toHaveLength(0);
+    expect(await batchQuantity(firstBatch.batchId)).toBe(10);
+    expect(await batchQuantity(secondBatch.batchId)).toBe(10);
+  });
+
   it("does not sell held quarantine units", async () => {
     const context = await createContext();
     const batch = await createBatch(context, 0);

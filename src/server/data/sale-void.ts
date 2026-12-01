@@ -4,6 +4,7 @@ import {
   auditEvents,
   batches,
   branchSettings,
+  saleLines,
   saleVoids,
   sales,
   stockMovements,
@@ -163,22 +164,8 @@ async function restoreStock(
 async function lockRefundBatches(
   tx: VoidTransaction,
   access: AuthorizedBranch,
-  saleId: string,
+  batchIds: string[],
 ): Promise<void> {
-  const movementRows = await tx
-    .select({ batchId: stockMovements.batchId })
-    .from(stockMovements)
-    .where(
-      and(
-        eq(stockMovements.organizationId, access.organizationId),
-        eq(stockMovements.branchId, access.branchId),
-        eq(stockMovements.movementType, "sale"),
-        eq(stockMovements.referenceId, saleId),
-        lt(stockMovements.quantityDelta, 0),
-      ),
-    )
-    .groupBy(stockMovements.batchId);
-  const batchIds = movementRows.map((row) => row.batchId);
   if (batchIds.length === 0) return;
 
   await tx
@@ -193,6 +180,38 @@ async function lockRefundBatches(
     )
     .orderBy(asc(batches.id))
     .for("update");
+}
+
+type RefundStockLine = {
+  batchId: string;
+  medicineId: string;
+  quantity: number;
+};
+
+function isWholeSaleReturned(
+  saleLines: RefundStockLine[],
+  movementLines: RefundStockLine[],
+): boolean {
+  if (saleLines.length === 0 || saleLines.length !== movementLines.length) {
+    return false;
+  }
+
+  const movementQuantities = new Map(
+    movementLines.map((line) => [
+      `${line.batchId}:${line.medicineId}`,
+      line.quantity,
+    ]),
+  );
+  return saleLines.every((line) => {
+    const quantity = movementQuantities.get(
+      `${line.batchId}:${line.medicineId}`,
+    );
+    return (
+      Number.isSafeInteger(line.quantity) &&
+      line.quantity > 0 &&
+      quantity === line.quantity
+    );
+  });
 }
 
 export async function requestVoid(
@@ -360,7 +379,63 @@ export async function requestRefund(
         };
       }
 
-      await lockRefundBatches(tx, access, saleId);
+      const soldLines = await tx
+        .select({
+          batchId: saleLines.batchId,
+          medicineId: saleLines.medicineId,
+          quantity: sql<number>`sum(${saleLines.quantity})`,
+        })
+        .from(saleLines)
+        .where(eq(saleLines.saleId, saleId))
+        .groupBy(saleLines.batchId, saleLines.medicineId);
+      const movementLines = await tx
+        .select({
+          batchId: stockMovements.batchId,
+          medicineId: batches.medicineId,
+          quantity: sql<number>`sum(-${stockMovements.quantityDelta})`,
+        })
+        .from(stockMovements)
+        .innerJoin(
+          batches,
+          and(
+            eq(batches.id, stockMovements.batchId),
+            eq(batches.organizationId, access.organizationId),
+            eq(batches.branchId, access.branchId),
+          ),
+        )
+        .where(
+          and(
+            eq(stockMovements.organizationId, access.organizationId),
+            eq(stockMovements.branchId, access.branchId),
+            eq(stockMovements.movementType, "sale"),
+            eq(stockMovements.referenceId, saleId),
+            lt(stockMovements.quantityDelta, 0),
+          ),
+        )
+        .groupBy(stockMovements.batchId, batches.medicineId);
+      const normalizedSoldLines = soldLines.map((line) => ({
+        ...line,
+        quantity: Number(line.quantity),
+      }));
+      const normalizedMovementLines = movementLines.map((line) => ({
+        ...line,
+        quantity: Number(line.quantity),
+      }));
+
+      if (
+        !isWholeSaleReturned(normalizedSoldLines, normalizedMovementLines)
+      ) {
+        return {
+          ok: false,
+          message: "Refunds must cover the whole sale.",
+        };
+      }
+
+      await lockRefundBatches(
+        tx,
+        access,
+        normalizedMovementLines.map((line) => line.batchId),
+      );
 
       const [createdRefund] = await tx
         .insert(saleVoids)
