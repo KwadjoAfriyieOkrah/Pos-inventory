@@ -165,6 +165,8 @@ const saleVoidsColumns = [
   "decided_at",
   "business_date",
   "decision_for",
+  "kind",
+  "confirmed_at_counter",
 ] as const;
 
 const stockQuarantineColumns = [
@@ -172,6 +174,7 @@ const stockQuarantineColumns = [
   "organization_id",
   "branch_id",
   "batch_id",
+  "refund_id",
   "quantity",
   "status",
   "reason",
@@ -216,6 +219,16 @@ const moneyBackAcknowledgementsColumns = [
   "organization_id",
   "branch_id",
   "money_back_id",
+  "acknowledged_by",
+  "note",
+  "acknowledged_at",
+] as const;
+
+const refundAcknowledgementsColumns = [
+  "id",
+  "organization_id",
+  "branch_id",
+  "refund_id",
   "acknowledged_by",
   "note",
   "acknowledged_at",
@@ -469,6 +482,17 @@ export async function exportRecords(
        from sale_voids
        where sale_voids.branch_id = $1::uuid
        order by (sale_voids.decision_for is not null), sale_voids.requested_at asc, sale_voids.id asc`,
+        params: [branchIdResult.data],
+      },
+      {
+        fileName: "refund_acknowledgements.csv",
+        table: "refund_acknowledgements",
+        columns: refundAcknowledgementsColumns,
+        sql: `select
+         ${selectList("refund_acknowledgements", refundAcknowledgementsColumns)}
+       from refund_acknowledgements
+       where refund_acknowledgements.branch_id = $1::uuid
+       order by refund_acknowledgements.acknowledged_at asc, refund_acknowledgements.id asc`,
         params: [branchIdResult.data],
       },
       {

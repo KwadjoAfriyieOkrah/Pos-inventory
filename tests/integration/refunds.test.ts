@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { config as loadDotenv } from "dotenv";
@@ -25,6 +27,7 @@ import { accraToday } from "../../src/lib/time";
 import { branchCodeFromName } from "../../src/lib/sale-number";
 import { PERMISSIONS } from "../../src/server/data/permissions";
 import { sellableQuantitySql } from "../../src/server/data/sellable";
+import { exportRecords } from "../../scripts/export-records";
 
 loadDotenv({ path: ".env.local", quiet: true });
 loadDotenv({
@@ -439,6 +442,96 @@ describe("refunds", () => {
       },
     ]);
     expect(await auditActions(context)).toContain("sale.refunded");
+  });
+
+  it("exports refund and quarantine links in restore order", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    const refundId = expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    await acknowledgeRefund(context.scope, context.access, {
+      refundId,
+      note: "Reviewed at daily close.",
+    });
+
+    const databaseUrl = process.env.TEST_DATABASE_URL;
+    if (!databaseUrl) throw new Error("TEST_DATABASE_URL is required");
+    const temporaryDirectory = mkdtempSync(join(tmpdir(), "refund-export-"));
+    const targetDirectory = join(temporaryDirectory, "export");
+
+    try {
+      await exportRecords(databaseUrl, context.branchId, targetDirectory);
+
+      const saleVoidLines = readFileSync(
+        join(targetDirectory, "sale_voids.csv"),
+        "utf8",
+      )
+        .trimEnd()
+        .split(/\r?\n/);
+      const saleVoidHeaders = saleVoidLines[0].split(",");
+      const refundRow = saleVoidLines
+        .slice(1)
+        .map((line) => line.split(","))
+        .find((row) => row[saleVoidHeaders.indexOf("id")] === refundId);
+      expect(refundRow?.[saleVoidHeaders.indexOf("kind")]).toBe("refund");
+      expect(
+        refundRow?.[saleVoidHeaders.indexOf("confirmed_at_counter")],
+      ).toBe("true");
+
+      const quarantineLines = readFileSync(
+        join(targetDirectory, "stock_quarantine.csv"),
+        "utf8",
+      )
+        .trimEnd()
+        .split(/\r?\n/);
+      const quarantineHeaders = quarantineLines[0].split(",");
+      const linkedQuarantine = quarantineLines
+        .slice(1)
+        .map((line) => line.split(","))
+        .find(
+          (row) =>
+            row[quarantineHeaders.indexOf("refund_id")] === refundId,
+        );
+      expect(linkedQuarantine).toBeDefined();
+
+      const acknowledgementLines = readFileSync(
+        join(targetDirectory, "refund_acknowledgements.csv"),
+        "utf8",
+      )
+        .trimEnd()
+        .split(/\r?\n/);
+      const acknowledgementHeaders = acknowledgementLines[0].split(",");
+      const acknowledgementRow = acknowledgementLines
+        .slice(1)
+        .map((line) => line.split(","))
+        .find(
+          (row) =>
+            row[acknowledgementHeaders.indexOf("refund_id")] === refundId,
+        );
+      expect(acknowledgementRow).toBeDefined();
+
+      const restoreOrder = readFileSync(
+        join(targetDirectory, "restore-order.txt"),
+        "utf8",
+      ).trimEnd().split(/\r?\n/);
+      const saleVoidsIndex = restoreOrder.indexOf("sale_voids.csv");
+      expect(restoreOrder[saleVoidsIndex + 1]).toBe(
+        "refund_acknowledgements.csv",
+      );
+      expect(restoreOrder.indexOf("stock_quarantine.csv")).toBeGreaterThan(
+        saleVoidsIndex,
+      );
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true });
+    }
   });
 
   it("allows exactly one concurrent refund request for a sale", async () => {
