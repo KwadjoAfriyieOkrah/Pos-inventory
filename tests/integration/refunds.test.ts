@@ -218,6 +218,7 @@ interface BatchFixture {
 async function createBatch(
   context: Context,
   quantityOnHand: number,
+  expiryDate: string = shiftedDateString(60),
 ): Promise<BatchFixture> {
   const medicineId = randomUUID();
   const medicineName = `refund-medicine-${randomUUID()}`;
@@ -238,7 +239,7 @@ async function createBatch(
     branchId: context.branchId,
     medicineId,
     batchNumber: `refund-batch-${randomUUID()}`,
-    expiryDate: shiftedDateString(60),
+    expiryDate,
     unitCostPesewas: 500,
     quantityOnHand,
   });
@@ -554,7 +555,7 @@ describe("refunds", () => {
 
   it("destroy reduces stock and points the movement at the quarantine row", async () => {
     const context = await createContext();
-    const batch = await createBatch(context, 10);
+    const batch = await createBatch(context, 10, shiftedDateString(-1));
     const sale = await createSaleFixture(context, batch, 2);
     expectSuccess(
       await requestRefund(
@@ -598,6 +599,30 @@ describe("refunds", () => {
     });
     expect(movements[0]?.referenceId).not.toBe(sale.saleId);
     expect(await auditActions(context)).toContain("stock_quarantine.destroyed");
+  });
+
+  it("rejects destroying a held unit that is not expired", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    expectFailure(
+      await destroyQuarantine(context.scope, context.access, row.id),
+      "Only expired units can be destroyed.",
+    );
+    expect((await quarantineRows(batch.batchId))[0]?.status).toBe("held");
+    expect(await batchQuantity(batch.batchId)).toBe(12);
   });
 
   it("rejects a refund after a void and a void after a refund", async () => {
@@ -721,7 +746,7 @@ describe("refunds", () => {
       "This quarantine row is not held.",
     );
 
-    const destroyBatch = await createBatch(context, 10);
+    const destroyBatch = await createBatch(context, 10, shiftedDateString(-1));
     const destroySale = await createSaleFixture(context, destroyBatch, 2);
     expectSuccess(
       await requestRefund(

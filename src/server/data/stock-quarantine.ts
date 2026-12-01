@@ -6,6 +6,7 @@ import {
   stockMovements,
   stockQuarantine,
 } from "../../../db/schema";
+import { accraToday } from "@/lib/time";
 import { db } from "@/server/db/client";
 import { PERMISSIONS } from "./permissions";
 import {
@@ -122,7 +123,10 @@ export async function destroyQuarantine(
     }
 
     const [batch] = await tx
-      .select({ quantityOnHand: batches.quantityOnHand })
+      .select({
+        quantityOnHand: batches.quantityOnHand,
+        expiryDate: batches.expiryDate,
+      })
       .from(batches)
       .where(
         and(
@@ -136,6 +140,12 @@ export async function destroyQuarantine(
 
     if (!batch) {
       return { ok: false, message: "Batch not found." };
+    }
+    if (batch.expiryDate >= accraToday()) {
+      return {
+        ok: false,
+        message: "Only expired units can be destroyed.",
+      };
     }
     if (batch.quantityOnHand < row.quantity) {
       return { ok: false, message: "Not enough stock to destroy." };
