@@ -409,6 +409,40 @@ describe("refunds", () => {
     expect(await auditActions(context)).toContain("sale.refunded");
   });
 
+  it("allows exactly one concurrent refund request for a sale", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+
+    const results = await Promise.all([
+      requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+      requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    ]);
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toMatchObject([
+      {
+        ok: false,
+        message: "This sale has already been voided or refunded.",
+      },
+    ]);
+    expect(await saleVoidRows(sale.saleId)).toHaveLength(1);
+    expect(await quarantineRows(batch.batchId)).toHaveLength(1);
+    expect(await batchQuantity(batch.batchId)).toBe(12);
+  });
+
   it("does not sell held quarantine units", async () => {
     const context = await createContext();
     const batch = await createBatch(context, 0);

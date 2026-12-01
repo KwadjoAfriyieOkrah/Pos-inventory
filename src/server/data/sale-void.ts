@@ -160,6 +160,41 @@ async function restoreStock(
   }
 }
 
+async function lockRefundBatches(
+  tx: VoidTransaction,
+  access: AuthorizedBranch,
+  saleId: string,
+): Promise<void> {
+  const movementRows = await tx
+    .select({ batchId: stockMovements.batchId })
+    .from(stockMovements)
+    .where(
+      and(
+        eq(stockMovements.organizationId, access.organizationId),
+        eq(stockMovements.branchId, access.branchId),
+        eq(stockMovements.movementType, "sale"),
+        eq(stockMovements.referenceId, saleId),
+        lt(stockMovements.quantityDelta, 0),
+      ),
+    )
+    .groupBy(stockMovements.batchId);
+  const batchIds = movementRows.map((row) => row.batchId);
+  if (batchIds.length === 0) return;
+
+  await tx
+    .select({ id: batches.id })
+    .from(batches)
+    .where(
+      and(
+        eq(batches.organizationId, access.organizationId),
+        eq(batches.branchId, access.branchId),
+        inArray(batches.id, batchIds),
+      ),
+    )
+    .orderBy(asc(batches.id))
+    .for("update");
+}
+
 export async function requestVoid(
   scope: DataScope,
   access: AuthorizedBranch,
@@ -312,7 +347,8 @@ export async function requestRefund(
             eq(sales.branchId, access.branchId),
           ),
         )
-        .limit(1);
+        .limit(1)
+        .for("update");
 
       if (!sale) return { ok: false, message: "Sale not found." };
 
@@ -323,6 +359,8 @@ export async function requestRefund(
           message: "Only sales from today can be refunded.",
         };
       }
+
+      await lockRefundBatches(tx, access, saleId);
 
       const [createdRefund] = await tx
         .insert(saleVoids)
