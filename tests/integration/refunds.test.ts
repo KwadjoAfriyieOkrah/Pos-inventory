@@ -49,6 +49,8 @@ type RequestRefund = typeof import("../../src/server/data/sale-void")["requestRe
 type RequestVoid = typeof import("../../src/server/data/sale-void")["requestVoid"];
 type AcknowledgeRefund =
   typeof import("../../src/server/data/refund-review")["acknowledgeRefund"];
+type ListRefundsForReview =
+  typeof import("../../src/server/data/refund-review")["listRefundsForReview"];
 type ReleaseQuarantine =
   typeof import("../../src/server/data/stock-quarantine")["releaseQuarantine"];
 type DestroyQuarantine =
@@ -76,6 +78,7 @@ let requireBranch: RequireBranch;
 let requestRefund: RequestRefund;
 let requestVoid: RequestVoid;
 let acknowledgeRefund: AcknowledgeRefund;
+let listRefundsForReview: ListRefundsForReview;
 let releaseQuarantine: ReleaseQuarantine;
 let destroyQuarantine: DestroyQuarantine;
 let completeSale: CompleteSale;
@@ -92,7 +95,9 @@ beforeAll(async () => {
   ({ loadScope } = await import("../../src/server/auth/scope"));
   ({ requireBranch } = await import("../../src/server/data/scope"));
   ({ requestRefund, requestVoid } = await import("../../src/server/data/sale-void"));
-  ({ acknowledgeRefund } = await import("../../src/server/data/refund-review"));
+  ({ acknowledgeRefund, listRefundsForReview } = await import(
+    "../../src/server/data/refund-review"
+  ));
   ({ releaseQuarantine, destroyQuarantine } = await import(
     "../../src/server/data/stock-quarantine"
   ));
@@ -254,6 +259,7 @@ async function createBatch(
 
 interface SaleFixture {
   saleId: string;
+  saleNumber: string;
   batchId: string;
   medicineId: string;
   totalPesewas: number;
@@ -267,6 +273,7 @@ async function createSaleFixture(
   createdAt: Date = new Date(),
 ): Promise<SaleFixture> {
   const saleId = randomUUID();
+  const saleNumber = `RF-${randomUUID()}`;
   const totalPesewas = quantity * 1000;
   await db.insert(sales).values({
     id: saleId,
@@ -274,7 +281,7 @@ async function createSaleFixture(
     branchId: context.branchId,
     cashierId: context.userId,
     idempotencyKey: `refund-idem-${randomUUID()}`,
-    saleNumber: `RF-${randomUUID()}`,
+    saleNumber,
     totalPesewas,
     paymentMethod: "cash",
     createdAt,
@@ -309,7 +316,14 @@ async function createSaleFixture(
     createdBy: context.userId,
   });
 
-  return { saleId, batchId: batch.batchId, medicineId: batch.medicineId, totalPesewas, quantity };
+  return {
+    saleId,
+    saleNumber,
+    batchId: batch.batchId,
+    medicineId: batch.medicineId,
+    totalPesewas,
+    quantity,
+  };
 }
 
 async function batchQuantity(batchId: string): Promise<number> {
@@ -603,6 +617,55 @@ describe("refunds", () => {
     );
     expect(error).toBeInstanceOf(ForbiddenError);
     expect(await refundAcknowledgementRows(refundId)).toHaveLength(0);
+  });
+
+  it("lists today's refunds with their acknowledgement state", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    const refundId = expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+
+    expect(
+      await listRefundsForReview(
+        context.scope,
+        context.access,
+        accraToday(),
+      ),
+    ).toEqual([
+      {
+        id: refundId,
+        saleNumber: sale.saleNumber,
+        amountPesewas: sale.totalPesewas,
+        reason: REASON,
+        requestedBy: "Refund user",
+        completedAt: expect.any(String),
+        acknowledgedAt: null,
+        note: null,
+      },
+    ]);
+
+    await acknowledgeRefund(context.scope, context.access, {
+      refundId,
+      note: "Reviewed at daily close.",
+    });
+    const reviewed = await listRefundsForReview(
+      context.scope,
+      context.access,
+      accraToday(),
+    );
+    expect(reviewed[0]).toMatchObject({
+      id: refundId,
+      acknowledgedAt: expect.any(String),
+      note: "Reviewed at daily close.",
+    });
   });
 
   it("does not sell held quarantine units", async () => {

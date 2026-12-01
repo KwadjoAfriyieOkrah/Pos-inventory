@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/server/auth";
 import { loadScope } from "@/server/auth/scope";
+import { parseRefundForm } from "@/features/sales/refund-form";
 import {
   completeSale,
   SaleValidationError,
@@ -13,7 +14,7 @@ import { ForbiddenError } from "@/server/data/errors";
 import { PERMISSIONS } from "@/server/data/permissions";
 import type { AuthorizedBranch } from "@/server/data/scope";
 import { can, requireBranch } from "@/server/data/scope";
-import { requestVoid } from "@/server/data/sale-void";
+import { requestRefund, requestVoid } from "@/server/data/sale-void";
 import { z } from "zod";
 
 export type SaleActionState = {
@@ -132,4 +133,70 @@ export async function requestVoidAction(
   return result.status === "completed"
     ? { message: "Voided. The stock has been returned.", tone: "success" }
     : { message: "Request sent. The owner will approve it in Void approvals.", tone: "success" };
+}
+
+export type RefundRequestState = {
+  message: string | null;
+  tone: "success" | "error" | null;
+};
+
+const initialRefundState: RefundRequestState = {
+  message: null,
+  tone: null,
+};
+
+export async function refundAction(
+  _previousState: RefundRequestState,
+  formData: FormData,
+): Promise<RefundRequestState> {
+  const parsed = parseRefundForm(formData);
+  if (!parsed.ok) {
+    return { message: parsed.message, tone: "error" };
+  }
+
+  const scope = await getSignedInScope();
+  const branchId = [...scope.branches.keys()].find(
+    (id) =>
+      id === parsed.branchId && can(scope, id, PERMISSIONS.saleCreate),
+  );
+  if (!branchId) {
+    return {
+      ...initialRefundState,
+      message: "You cannot record refunds for this branch.",
+      tone: "error",
+    };
+  }
+
+  try {
+    const access = await requireBranch(
+      scope,
+      branchId,
+      PERMISSIONS.saleCreate,
+    );
+    const result = await requestRefund(
+      scope,
+      access,
+      parsed.saleId,
+      parsed.reason,
+      parsed.confirmedAtCounter,
+    );
+    revalidatePath("/sales/history");
+    if (!result.ok) {
+      return { message: result.message, tone: "error" };
+    }
+
+    return {
+      message:
+        "Refund recorded. Keep the returned units aside until the owner releases them.",
+      tone: "success",
+    };
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      return {
+        message: "You cannot record refunds for this branch.",
+        tone: "error",
+      };
+    }
+    throw error;
+  }
 }

@@ -1,10 +1,12 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   auditEvents,
   refundAcknowledgements,
   saleVoids,
+  sales,
+  users,
 } from "../../../db/schema";
 import { db } from "@/server/db/client";
 import { PERMISSIONS } from "./permissions";
@@ -16,6 +18,17 @@ import {
 } from "./scope";
 
 const noteSchema = z.string().trim().min(5).max(200);
+
+export type RefundForReview = {
+  id: string;
+  saleNumber: string;
+  amountPesewas: number;
+  reason: string;
+  requestedBy: string;
+  completedAt: string;
+  acknowledgedAt: string | null;
+  note: string | null;
+};
 
 function isDuplicateRefundAcknowledgement(error: unknown): boolean {
   let current = error;
@@ -37,6 +50,70 @@ function isDuplicateRefundAcknowledgement(error: unknown): boolean {
     current = "cause" in current ? current.cause : undefined;
   }
   return false;
+}
+
+export async function listRefundsForReview(
+  scope: DataScope,
+  access: AuthorizedBranch,
+  businessDate: string,
+): Promise<RefundForReview[]> {
+  access = await requireBranch(
+    scope,
+    access.branchId,
+    PERMISSIONS.saleRefund,
+  );
+
+  const rows = await db
+    .select({
+      id: saleVoids.id,
+      saleNumber: sales.saleNumber,
+      amountPesewas: sales.totalPesewas,
+      reason: saleVoids.reason,
+      requestedBy: users.fullName,
+      completedAt: saleVoids.requestedAt,
+      acknowledgedAt: refundAcknowledgements.acknowledgedAt,
+      note: refundAcknowledgements.note,
+    })
+    .from(saleVoids)
+    .innerJoin(
+      sales,
+      and(
+        eq(sales.id, saleVoids.saleId),
+        eq(sales.organizationId, saleVoids.organizationId),
+        eq(sales.branchId, saleVoids.branchId),
+      ),
+    )
+    .innerJoin(
+      users,
+      and(
+        eq(users.id, saleVoids.requestedBy),
+        eq(users.organizationId, saleVoids.organizationId),
+      ),
+    )
+    .leftJoin(
+      refundAcknowledgements,
+      and(
+        eq(refundAcknowledgements.refundId, saleVoids.id),
+        eq(refundAcknowledgements.organizationId, access.organizationId),
+        eq(refundAcknowledgements.branchId, access.branchId),
+      ),
+    )
+    .where(
+      and(
+        eq(saleVoids.organizationId, access.organizationId),
+        eq(saleVoids.branchId, access.branchId),
+        eq(saleVoids.kind, "refund"),
+        eq(saleVoids.status, "completed"),
+        eq(saleVoids.businessDate, businessDate),
+      ),
+    )
+    .orderBy(desc(saleVoids.requestedAt), asc(saleVoids.id));
+
+  return rows.map((row) => ({
+    ...row,
+    completedAt: row.completedAt.toISOString(),
+    acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
+  }));
 }
 
 export async function acknowledgeRefund(

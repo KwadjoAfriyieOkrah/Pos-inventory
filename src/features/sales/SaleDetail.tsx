@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatPesewas } from "@/features/sales/format";
+import RequestRefundForm from "@/features/sales/RequestRefundForm";
 import RequestVoidForm from "@/features/sales/RequestVoidForm";
 import type { SaleDetailData } from "@/server/data/sales-history";
 
@@ -164,7 +165,15 @@ export function SaleDetail({
         </div>
       </div>
 
-      {canRequestVoid ? <RequestVoidForm branchId={branchId} saleId={saleId} /> : null}
+      {canRequestVoid ? (
+        <>
+          <RequestVoidForm branchId={branchId} saleId={saleId} />
+          <div className="mt-5 border-t border-stone-200 pt-4">
+            <h3 className="text-sm font-semibold">Refund at the counter</h3>
+            <RequestRefundForm branchId={branchId} saleId={saleId} />
+          </div>
+        </>
+      ) : null}
 
       <p className="mt-5 border-t border-stone-200 pt-4 text-xs text-stone-500">
         No reversals
