@@ -7,6 +7,7 @@ import {
   saleVoids,
   sales,
   stockMovements,
+  stockQuarantine,
   users,
 } from "../../../db/schema";
 import { accraToday } from "@/lib/time";
@@ -24,6 +25,10 @@ export type VoidResult =
       voidId: string;
       status: "completed" | "pending_approval" | "rejected";
     }
+  | { ok: false; message: string };
+
+export type RefundResult =
+  | { ok: true; refundId: string }
   | { ok: false; message: string };
 
 type VoidTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -68,6 +73,7 @@ async function restoreStock(
   access: AuthorizedBranch,
   actorUserId: string,
   saleId: string,
+  quarantine?: { refundId: string; reason: string },
 ): Promise<void> {
   const movementRows = await tx
     .select({
@@ -138,6 +144,19 @@ async function restoreStock(
       referenceId: saleId,
       createdBy: actorUserId,
     });
+
+    if (quarantine) {
+      await tx.insert(stockQuarantine).values({
+        organizationId: access.organizationId,
+        branchId: access.branchId,
+        batchId: batch.id,
+        refundId: quarantine.refundId,
+        quantity,
+        status: "held",
+        reason: quarantine.reason,
+        createdBy: actorUserId,
+      });
+    }
   }
 }
 
@@ -208,6 +227,7 @@ export async function requestVoid(
           organizationId: access.organizationId,
           branchId: access.branchId,
           saleId,
+          kind: "void",
           status,
           reason,
           requestedBy: scope.userId,
@@ -241,7 +261,110 @@ export async function requestVoid(
     });
   } catch (error) {
     if (isDuplicateSaleVoid(error)) {
-      return { ok: false, message: "This sale has already been voided." };
+      return {
+        ok: false,
+        message: "This sale has already been voided or refunded.",
+      };
+    }
+    throw error;
+  }
+}
+
+export async function requestRefund(
+  scope: DataScope,
+  access: AuthorizedBranch,
+  saleId: string,
+  reason: string,
+  confirmedAtCounter: boolean,
+): Promise<RefundResult> {
+  access = await requireBranch(
+    scope,
+    access.branchId,
+    PERMISSIONS.saleCreate,
+  );
+
+  if (confirmedAtCounter !== true) {
+    return {
+      ok: false,
+      message: "Confirm the customer is still at the counter.",
+    };
+  }
+
+  const trimmedReason = reason.trim();
+  if (trimmedReason.length < 5) {
+    return { ok: false, message: "Give a reason of at least 5 characters." };
+  }
+  if (trimmedReason.length > 200) {
+    return { ok: false, message: "Keep the reason under 200 characters." };
+  }
+
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+
+      const [sale] = await tx
+        .select({ createdAt: sales.createdAt })
+        .from(sales)
+        .where(
+          and(
+            eq(sales.id, saleId),
+            eq(sales.organizationId, access.organizationId),
+            eq(sales.branchId, access.branchId),
+          ),
+        )
+        .limit(1);
+
+      if (!sale) return { ok: false, message: "Sale not found." };
+
+      const businessDate = accraToday(sale.createdAt);
+      if (businessDate !== accraToday()) {
+        return {
+          ok: false,
+          message: "Only sales from today can be refunded.",
+        };
+      }
+
+      const [createdRefund] = await tx
+        .insert(saleVoids)
+        .values({
+          organizationId: access.organizationId,
+          branchId: access.branchId,
+          saleId,
+          kind: "refund",
+          status: "completed",
+          reason: trimmedReason,
+          requestedBy: scope.userId,
+          requestedAt: new Date(),
+          businessDate,
+          confirmedAtCounter: true,
+        })
+        .returning({ id: saleVoids.id });
+
+      if (!createdRefund) throw new Error("Sale refund was not created.");
+
+      await restoreStock(tx, access, scope.userId, saleId, {
+        refundId: createdRefund.id,
+        reason: trimmedReason,
+      });
+
+      await tx.insert(auditEvents).values({
+        organizationId: access.organizationId,
+        branchId: access.branchId,
+        actorUserId: scope.userId,
+        action: "sale.refunded",
+        entityType: "sale",
+        entityId: saleId,
+        payload: { status: "completed", kind: "refund" },
+      });
+
+      return { ok: true, refundId: createdRefund.id };
+    });
+  } catch (error) {
+    if (isDuplicateSaleVoid(error)) {
+      return {
+        ok: false,
+        message: "This sale has already been voided or refunded.",
+      };
     }
     throw error;
   }
@@ -312,6 +435,7 @@ export async function approveVoid(
           organizationId: access.organizationId,
           branchId: access.branchId,
           saleId: pendingVoid.saleId,
+          kind: "void",
           status: "completed",
           decisionFor: pendingVoid.id,
           reason: pendingVoid.reason,
@@ -410,6 +534,7 @@ export async function rejectVoid(
           organizationId: access.organizationId,
           branchId: access.branchId,
           saleId: pendingVoid.saleId,
+          kind: "void",
           status: "rejected",
           decisionFor: pendingVoid.id,
           reason: pendingVoid.reason,

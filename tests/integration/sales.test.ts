@@ -13,6 +13,7 @@ import {
   rolePermissions,
   roles,
   saleLines,
+  saleVoids,
   sales,
   stockMovements,
   stockQuarantine,
@@ -647,7 +648,32 @@ describe("sales", () => {
       expiryDate: FUTURE_EXPIRY,
       quantityOnHand: 10,
     });
+    const refundSaleId = randomUUID();
+    await db.insert(sales).values({
+      id: refundSaleId,
+      organizationId: fixture.organizationId,
+      branchId: fixture.branchId,
+      cashierId: fixture.cashierId,
+      idempotencyKey: randomUUID(),
+      saleNumber: randomUUID(),
+      totalPesewas: 0,
+      paymentMethod: "cash",
+    });
+    const refundId = randomUUID();
+    await db.insert(saleVoids).values({
+      id: refundId,
+      organizationId: fixture.organizationId,
+      branchId: fixture.branchId,
+      saleId: refundSaleId,
+      kind: "void",
+      status: "completed",
+      reason: "quarantine fixture",
+      requestedBy: fixture.cashierId,
+      requestedAt: new Date(),
+      businessDate: accraToday(),
+    });
     await db.insert(stockQuarantine).values({
+      refundId,
       batchId,
       branchId: fixture.branchId,
       organizationId: fixture.organizationId,

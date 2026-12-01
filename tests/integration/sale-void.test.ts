@@ -309,6 +309,7 @@ async function insertVoid(
     organizationId: context.organizationId,
     branchId: context.branchId,
     saleId,
+    kind: "void",
     status,
     reason,
     requestedBy: context.userId,
@@ -595,7 +596,7 @@ describe("sale voids", () => {
       REASON,
     );
 
-    expectFailure(result, "This sale has already been voided.");
+    expectFailure(result, "This sale has already been voided or refunded.");
     const voidRows = await db
       .select({ id: saleVoids.id })
       .from(saleVoids)

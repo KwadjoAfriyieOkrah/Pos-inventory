@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { batches } from "./batches";
 import { branches } from "./branches";
+import { saleVoids } from "./sale-voids";
 import { users } from "./users";
 
 export const stockQuarantine = pgTable(
@@ -20,6 +21,7 @@ export const stockQuarantine = pgTable(
     organizationId: uuid("organization_id").notNull(),
     branchId: uuid("branch_id").notNull(),
     batchId: uuid("batch_id").notNull(),
+    refundId: uuid("refund_id").notNull(),
     quantity: integer("quantity").notNull(),
     status: text("status").notNull(),
     reason: text("reason").notNull(),
@@ -40,6 +42,11 @@ export const stockQuarantine = pgTable(
       name: "stock_quarantine_batch_branch_fk",
       columns: [table.batchId, table.branchId],
       foreignColumns: [batches.id, batches.branchId],
+    }),
+    foreignKey({
+      name: "stock_quarantine_refund_branch_fk",
+      columns: [table.refundId, table.branchId],
+      foreignColumns: [saleVoids.id, saleVoids.branchId],
     }),
     foreignKey({
       name: "stock_quarantine_created_by_organization_fk",

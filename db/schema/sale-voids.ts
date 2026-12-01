@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -21,6 +22,7 @@ export const saleVoids = pgTable(
     organizationId: uuid("organization_id").notNull(),
     branchId: uuid("branch_id").notNull(),
     saleId: uuid("sale_id").notNull(),
+    kind: text("kind").notNull(),
     status: text("status").notNull(),
     reason: text("reason").notNull(),
     requestedBy: uuid("requested_by").notNull(),
@@ -29,6 +31,7 @@ export const saleVoids = pgTable(
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     businessDate: date("business_date").notNull(),
     decisionFor: uuid("decision_for"),
+    confirmedAtCounter: boolean("confirmed_at_counter"),
   },
   (table) => [
     uniqueIndex("sale_voids_sale_id_request_only_unique")
@@ -43,6 +46,18 @@ export const saleVoids = pgTable(
     check(
       "sale_voids_reason_length_check",
       sql`length(${table.reason}) between 5 and 200`,
+    ),
+    check(
+      "sale_voids_kind_check",
+      sql`${table.kind} in ('void', 'refund')`,
+    ),
+    check(
+      "sale_voids_refund_terminal_check",
+      sql`${table.kind} <> 'refund' or (${table.status} = 'completed' and ${table.decisionFor} is null)`,
+    ),
+    check(
+      "sale_voids_refund_confirmed_at_counter_check",
+      sql`${table.kind} <> 'refund' or ${table.confirmedAtCounter} is true`,
     ),
     foreignKey({
       name: "sale_voids_branch_organization_fk",
