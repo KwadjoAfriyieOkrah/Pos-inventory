@@ -9,6 +9,7 @@ export * from "./login-failures";
 export * from "./medicines";
 export * from "./money-back-acknowledgements";
 export * from "./organizations";
+export * from "./refund-acknowledgements";
 export * from "./role-permissions";
 export * from "./roles";
 export * from "./sale-money-backs";

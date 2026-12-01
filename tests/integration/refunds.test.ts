@@ -10,6 +10,7 @@ import {
   medicines,
   organizations,
   payments,
+  refundAcknowledgements,
   rolePermissions,
   roles,
   saleLines,
@@ -46,6 +47,8 @@ type LoadScope = typeof import("../../src/server/auth/scope")["loadScope"];
 type RequireBranch = typeof import("../../src/server/data/scope")["requireBranch"];
 type RequestRefund = typeof import("../../src/server/data/sale-void")["requestRefund"];
 type RequestVoid = typeof import("../../src/server/data/sale-void")["requestVoid"];
+type AcknowledgeRefund =
+  typeof import("../../src/server/data/refund-review")["acknowledgeRefund"];
 type ReleaseQuarantine =
   typeof import("../../src/server/data/stock-quarantine")["releaseQuarantine"];
 type DestroyQuarantine =
@@ -72,6 +75,7 @@ let loadScope: LoadScope;
 let requireBranch: RequireBranch;
 let requestRefund: RequestRefund;
 let requestVoid: RequestVoid;
+let acknowledgeRefund: AcknowledgeRefund;
 let releaseQuarantine: ReleaseQuarantine;
 let destroyQuarantine: DestroyQuarantine;
 let completeSale: CompleteSale;
@@ -88,6 +92,7 @@ beforeAll(async () => {
   ({ loadScope } = await import("../../src/server/auth/scope"));
   ({ requireBranch } = await import("../../src/server/data/scope"));
   ({ requestRefund, requestVoid } = await import("../../src/server/data/sale-void"));
+  ({ acknowledgeRefund } = await import("../../src/server/data/refund-review"));
   ({ releaseQuarantine, destroyQuarantine } = await import(
     "../../src/server/data/stock-quarantine"
   ));
@@ -357,6 +362,18 @@ async function saleVoidRows(saleId: string) {
     .where(eq(saleVoids.saleId, saleId));
 }
 
+async function refundAcknowledgementRows(refundId: string) {
+  return await db
+    .select({
+      refundId: refundAcknowledgements.refundId,
+      acknowledgedBy: refundAcknowledgements.acknowledgedBy,
+      note: refundAcknowledgements.note,
+      acknowledgedAt: refundAcknowledgements.acknowledgedAt,
+    })
+    .from(refundAcknowledgements)
+    .where(eq(refundAcknowledgements.refundId, refundId));
+}
+
 async function auditActions(context: Context) {
   const rows = await db
     .select({ action: auditEvents.action })
@@ -483,6 +500,109 @@ describe("refunds", () => {
     expect(await quarantineRows(firstBatch.batchId)).toHaveLength(0);
     expect(await batchQuantity(firstBatch.batchId)).toBe(10);
     expect(await batchQuantity(secondBatch.batchId)).toBe(10);
+  });
+
+  it("stores one owner acknowledgement for a refund", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    const refundId = expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+
+    const acknowledgement = await acknowledgeRefund(
+      context.scope,
+      context.access,
+      { refundId, note: "Reviewed at daily close." },
+    );
+    expect(acknowledgement.id).toBeTruthy();
+    expect(acknowledgement.acknowledgedAt).toBeInstanceOf(Date);
+    expect(await refundAcknowledgementRows(refundId)).toMatchObject([
+      {
+        refundId,
+        acknowledgedBy: context.userId,
+        note: "Reviewed at daily close.",
+      },
+    ]);
+
+    const duplicate = await captureError(() =>
+      acknowledgeRefund(context.scope, context.access, {
+        refundId,
+        note: "Reviewed again at close.",
+      }),
+    );
+    expect((duplicate as Error).message).toBe(
+      "This refund is already acknowledged.",
+    );
+    expect(await refundAcknowledgementRows(refundId)).toHaveLength(1);
+  });
+
+  it("rejects invalid notes and acknowledgements for voids", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    const voidResult = await requestVoid(
+      context.scope,
+      context.access,
+      sale.saleId,
+      "cancelled at counter",
+    );
+    expect(voidResult.ok).toBe(true);
+    if (!voidResult.ok) throw new Error(voidResult.message);
+
+    const invalidNote = await captureError(() =>
+      acknowledgeRefund(context.scope, context.access, {
+        refundId: voidResult.voidId,
+        note: "no",
+      }),
+    );
+    expect(invalidNote).toBeInstanceOf(Error);
+
+    const nonRefund = await captureError(() =>
+      acknowledgeRefund(context.scope, context.access, {
+        refundId: voidResult.voidId,
+        note: "Reviewed at daily close.",
+      }),
+    );
+    expect((nonRefund as Error).message).toBe(
+      "Refund not found in this branch.",
+    );
+    expect(await refundAcknowledgementRows(voidResult.voidId)).toHaveLength(0);
+  });
+
+  it("requires sale.refund to acknowledge a refund", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    const refundId = expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const cashier = await createContext({
+      organizationId: context.organizationId,
+      branchId: context.branchId,
+      permissions: [PERMISSIONS.saleCreate],
+    });
+
+    const error = await captureError(() =>
+      acknowledgeRefund(cashier.scope, cashier.access, {
+        refundId,
+        note: "Reviewed at daily close.",
+      }),
+    );
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect(await refundAcknowledgementRows(refundId)).toHaveLength(0);
   });
 
   it("does not sell held quarantine units", async () => {
