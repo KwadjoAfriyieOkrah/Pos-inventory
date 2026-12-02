@@ -1,6 +1,15 @@
 import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { batches, branches, medicines, saleLines, sales } from "../../../db/schema";
+import {
+  batches,
+  branches,
+  medicines,
+  roles,
+  saleLines,
+  sales,
+  userBranchAssignments,
+  users,
+} from "../../../db/schema";
 import { db } from "@/server/db/client";
 import { PERMISSIONS } from "./permissions";
 import { requireBranch, type AuthorizedBranch, type DataScope } from "./scope";
@@ -43,6 +52,49 @@ function startOfWindow(today: string): string {
   }
   parsed.setUTCDate(parsed.getUTCDate() - 6);
   return parsed.toISOString().slice(0, 10);
+}
+
+export async function isBranchOwner(
+  scope: DataScope,
+  access: AuthorizedBranch,
+): Promise<boolean> {
+  access = await requireBranch(
+    scope,
+    access.branchId,
+    PERMISSIONS.reportViewBranch,
+  );
+
+  const [assignment] = await db
+    .select({ roleId: roles.id })
+    .from(userBranchAssignments)
+    .innerJoin(
+      users,
+      and(
+        eq(users.id, userBranchAssignments.userId),
+        eq(users.organizationId, userBranchAssignments.organizationId),
+      ),
+    )
+    .innerJoin(
+      roles,
+      and(
+        eq(roles.id, userBranchAssignments.roleId),
+        eq(roles.organizationId, userBranchAssignments.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(userBranchAssignments.userId, scope.userId),
+        eq(userBranchAssignments.organizationId, access.organizationId),
+        eq(userBranchAssignments.branchId, access.branchId),
+        eq(users.organizationId, access.organizationId),
+        eq(users.isActive, true),
+        eq(roles.organizationId, access.organizationId),
+        eq(roles.code, "owner"),
+      ),
+    )
+    .limit(1);
+
+  return Boolean(assignment);
 }
 
 export async function branchDashboard(

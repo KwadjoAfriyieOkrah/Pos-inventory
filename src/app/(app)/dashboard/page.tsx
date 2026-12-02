@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { auth } from "@/server/auth";
 import { DashboardScreen } from "@/features/dashboard/DashboardScreen";
 import { accraToday } from "@/lib/time";
-import { branchDashboard } from "@/server/data/dashboard";
+import { branchDashboard, isBranchOwner } from "@/server/data/dashboard";
 import { PERMISSIONS } from "@/server/data/permissions";
 import { can, requireBranch } from "@/server/data/scope";
 import { loadScope } from "@/server/auth/scope";
@@ -33,10 +33,10 @@ async function SignedInContent() {
     can(scope, branchId, PERMISSIONS.reportViewBranch),
   );
   const today = accraToday();
-  const branches = await Promise.all(
+  const branchResults = await Promise.all(
     readableBranchIds.map(async (branchId) => {
       if (!can(scope, branchId, PERMISSIONS.reportViewBranch)) {
-        return null;
+        return { branch: null, isOwner: false };
       }
 
       const access = await requireBranch(
@@ -44,10 +44,17 @@ async function SignedInContent() {
         branchId,
         PERMISSIONS.reportViewBranch,
       );
-      return branchDashboard(scope, access, today);
+      const [branch, isOwner] = await Promise.all([
+        branchDashboard(scope, access, today),
+        isBranchOwner(scope, access),
+      ]);
+      return { branch, isOwner };
     }),
   );
-  const branchData = branches.filter((branch) => branch !== null);
+  const branchData = branchResults
+    .map((result) => result.branch)
+    .filter((branch) => branch !== null);
+  const isOwner = branchResults.some((result) => result.isOwner);
   const restockList = getRestockList(branchData);
   const expiryList = getExpiryList(branchData, today);
   const totals = getDashboardTotals(branchData, restockList, expiryList);
@@ -56,6 +63,7 @@ async function SignedInContent() {
     <DashboardScreen
       branches={branchData}
       expiryList={expiryList}
+      isOwner={isOwner}
       restockList={restockList}
       totals={totals}
     />
