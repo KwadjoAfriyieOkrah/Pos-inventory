@@ -11,6 +11,7 @@ type DashboardScreenProps = {
   totals: DashboardTotals;
   restockList: readonly RestockAttention[];
   expiryList: readonly ExpiryAttention[];
+  isOwner: boolean;
 };
 
 function expiryLabel(status: ExpiryAttention["status"]): string {
@@ -31,6 +32,7 @@ export function DashboardScreen({
   totals,
   restockList,
   expiryList,
+  isOwner,
 }: DashboardScreenProps) {
   return (
     <div className="pb-16 md:pb-0">
@@ -52,7 +54,7 @@ export function DashboardScreen({
           Overview / Owner
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Owner dashboard
+          {isOwner ? "Owner dashboard" : "Dashboard"}
         </h1>
         <p className="mt-2 text-sm text-stone-600">
           The last week&apos;s sales and the inventory that needs attention.
