@@ -1,12 +1,9 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { roles, userBranchAssignments, users } from "../../../../db/schema";
 import { auth } from "@/server/auth";
 import { DashboardScreen } from "@/features/dashboard/DashboardScreen";
 import { accraToday } from "@/lib/time";
-import { db } from "@/server/db/client";
 import { branchDashboard } from "@/server/data/dashboard";
 import { PERMISSIONS } from "@/server/data/permissions";
 import { can, requireBranch } from "@/server/data/scope";
@@ -32,32 +29,6 @@ async function SignedInContent() {
     session.user.id,
     session.user.organizationId,
   );
-  const [ownerAssignment] = await db
-    .select({ id: roles.id })
-    .from(userBranchAssignments)
-    .innerJoin(
-      users,
-      and(
-        eq(users.id, userBranchAssignments.userId),
-        eq(users.organizationId, userBranchAssignments.organizationId),
-      ),
-    )
-    .innerJoin(
-      roles,
-      and(
-        eq(roles.id, userBranchAssignments.roleId),
-        eq(roles.organizationId, userBranchAssignments.organizationId),
-      ),
-    )
-    .where(
-      and(
-        eq(userBranchAssignments.userId, session.user.id),
-        eq(userBranchAssignments.organizationId, session.user.organizationId),
-        eq(users.isActive, true),
-        eq(roles.code, "owner"),
-      ),
-    )
-    .limit(1);
   const readableBranchIds = [...scope.branches.keys()].filter((branchId) =>
     can(scope, branchId, PERMISSIONS.reportViewBranch),
   );
@@ -85,7 +56,6 @@ async function SignedInContent() {
     <DashboardScreen
       branches={branchData}
       expiryList={expiryList}
-      isOwner={Boolean(ownerAssignment)}
       restockList={restockList}
       totals={totals}
     />
