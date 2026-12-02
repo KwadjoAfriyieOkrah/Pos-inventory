@@ -350,6 +350,7 @@ describe("login", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.user.email).toBe(context.email);
+      expect(result.user.terminalId).toBeNull();
     }
 
     const rows = await db
@@ -405,6 +406,7 @@ describe("login", () => {
     if (result.ok) {
       expect(result.user.id).toBe(user.id);
       expect(result.user.email).toBe(user.email);
+      expect(result.user.terminalId).toBe(context.terminalId);
     }
     const rows = await auditRows(db, "auth.login_succeeded", user.id);
     expect(rows).toHaveLength(1);

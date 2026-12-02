@@ -8,11 +8,13 @@ declare module "next-auth" {
     user: {
       id: string;
       organizationId: string;
+      terminalId: string | null;
     } & DefaultSession["user"];
   }
 
   interface User {
     organizationId: string;
+    terminalId: string | null;
   }
 }
 
@@ -40,6 +42,7 @@ export const authConfig = {
           organizationId: result.user.organizationId,
           email: result.user.email,
           name: result.user.fullName,
+          terminalId: result.user.terminalId,
         };
       },
     }),
@@ -53,6 +56,7 @@ export const authConfig = {
           organizationId: user.organizationId,
           email: user.email,
           name: user.name,
+          terminalId: user.terminalId,
         };
       }
 
@@ -73,6 +77,8 @@ export const authConfig = {
         email:
           typeof token.email === "string" ? token.email : session.user.email,
         name: typeof token.name === "string" ? token.name : session.user.name,
+        terminalId:
+          typeof token.terminalId === "string" ? token.terminalId : null,
       };
 
       return session;

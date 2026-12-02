@@ -47,6 +47,7 @@ export type LoginResult =
         organizationId: string;
         email: string;
         fullName: string;
+        terminalId: string | null;
       };
     }
   | { ok: false; reason: LoginReason; message: string };
@@ -387,6 +388,7 @@ export async function login(input: unknown): Promise<LoginResult> {
         organizationId: user.organizationId,
         email: user.email,
         fullName: user.fullName,
+        terminalId: terminal?.id ?? null,
       },
     };
   } finally {

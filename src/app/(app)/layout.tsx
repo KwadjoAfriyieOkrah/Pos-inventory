@@ -5,6 +5,10 @@ import { AppShell } from "@/features/shell/AppShell";
 import { SignOutButton } from "@/features/shell/SignOutButton";
 import { auth } from "@/server/auth";
 import { loadScope } from "@/server/auth/scope";
+import {
+  requireActiveTerminalSession,
+  TerminalSessionRevokedError,
+} from "@/server/auth/terminal";
 
 async function SignedInShell({ children }: { children: ReactNode }) {
   await connection();
@@ -17,6 +21,15 @@ async function SignedInShell({ children }: { children: ReactNode }) {
 
   if (typeof session.user.email !== "string") {
     throw new Error("Authenticated session is missing the user's email.");
+  }
+
+  try {
+    await requireActiveTerminalSession(session.user.terminalId);
+  } catch (error) {
+    if (error instanceof TerminalSessionRevokedError) {
+      redirect("/login?reason=terminal_revoked");
+    }
+    throw error;
   }
 
   const scope = await loadScope(

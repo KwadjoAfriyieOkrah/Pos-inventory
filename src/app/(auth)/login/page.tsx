@@ -1,17 +1,30 @@
 "use client";
 
-import { useActionState } from "react";
+import { Suspense, useActionState } from "react";
+import { useSearchParams } from "next/navigation";
+import { TERMINAL_SESSION_REVOKED_MESSAGE } from "@/lib/auth-messages";
 import { loginAction } from "./actions";
 
-export default function LoginPage() {
+function LoginForm() {
   const [state, formAction, isPending] = useActionState(loginAction, {
     error: null,
   });
+  const reason = useSearchParams().get("reason");
+  const notice =
+    reason === "terminal_revoked" ? TERMINAL_SESSION_REVOKED_MESSAGE : null;
 
   return (
     <main className="flex flex-1 items-center justify-center px-6 py-12">
       <section className="w-full max-w-sm space-y-6">
         <h1 className="text-2xl font-semibold">Sign in</h1>
+        {notice && (
+          <p
+            role="status"
+            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          >
+            {notice}
+          </p>
+        )}
         <form action={formAction} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="email" className="block text-sm font-medium">
@@ -57,5 +70,19 @@ export default function LoginPage() {
         </form>
       </section>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex flex-1 items-center justify-center px-6 py-12">
+          <p className="text-sm text-stone-600">Loading sign in...</p>
+        </main>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }
