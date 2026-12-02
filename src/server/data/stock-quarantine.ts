@@ -1,8 +1,11 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   auditEvents,
   batches,
+  medicines,
+  saleVoids,
+  sales,
   stockMovements,
   stockQuarantine,
 } from "../../../db/schema";
@@ -20,6 +23,84 @@ type QuarantineTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 export type QuarantineResult =
   | { ok: true; quarantineId: string; status: "released" | "destroyed" }
   | { ok: false; message: string };
+
+export type HeldQuarantineRow = {
+  id: string;
+  medicineName: string;
+  batchNumber: string;
+  expiryDate: string;
+  quantity: number;
+  refundSaleNumber: string;
+  createdAt: string;
+};
+
+export async function listHeldQuarantine(
+  scope: DataScope,
+  access: AuthorizedBranch,
+): Promise<HeldQuarantineRow[]> {
+  access = await requireBranch(
+    scope,
+    access.branchId,
+    PERMISSIONS.saleRefund,
+  );
+
+  const rows = await db
+    .select({
+      id: stockQuarantine.id,
+      medicineName: medicines.name,
+      batchNumber: batches.batchNumber,
+      expiryDate: batches.expiryDate,
+      quantity: stockQuarantine.quantity,
+      refundSaleNumber: sales.saleNumber,
+      createdAt: stockQuarantine.createdAt,
+    })
+    .from(stockQuarantine)
+    .innerJoin(
+      batches,
+      and(
+        eq(batches.id, stockQuarantine.batchId),
+        eq(batches.organizationId, stockQuarantine.organizationId),
+        eq(batches.branchId, stockQuarantine.branchId),
+      ),
+    )
+    .innerJoin(
+      medicines,
+      and(
+        eq(medicines.id, batches.medicineId),
+        eq(medicines.organizationId, batches.organizationId),
+      ),
+    )
+    .innerJoin(
+      saleVoids,
+      and(
+        eq(saleVoids.id, stockQuarantine.refundId),
+        eq(saleVoids.organizationId, stockQuarantine.organizationId),
+        eq(saleVoids.branchId, stockQuarantine.branchId),
+        eq(saleVoids.kind, "refund"),
+      ),
+    )
+    .innerJoin(
+      sales,
+      and(
+        eq(sales.id, saleVoids.saleId),
+        eq(sales.organizationId, saleVoids.organizationId),
+        eq(sales.branchId, saleVoids.branchId),
+      ),
+    )
+    .where(
+      and(
+        eq(stockQuarantine.organizationId, access.organizationId),
+        eq(stockQuarantine.branchId, access.branchId),
+        eq(stockQuarantine.status, "held"),
+      ),
+    )
+    .orderBy(asc(stockQuarantine.createdAt), asc(stockQuarantine.id));
+
+  return rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
 
 async function lockHeldQuarantine(
   tx: QuarantineTransaction,

@@ -829,6 +829,111 @@ describe("refunds", () => {
     expect(await batchQuantity(batch.batchId)).toBe(10);
   });
 
+  it("release makes held stock sellable after a failed sale", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 0);
+    const sale = await createSaleFixture(context, batch, 1);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    const input = {
+      idempotencyKey: randomUUID(),
+      lines: [{ medicineId: batch.medicineId, quantity: "1" }],
+      paymentMethod: "cash",
+      tenderedGhs: "100.00",
+    };
+    const beforeReleaseError = await captureError(() =>
+      completeSale(context.scope, context.access, input),
+    );
+    expect((beforeReleaseError as Error).message).toBe(
+      `Not enough stock for ${batch.medicineName}.`,
+    );
+
+    expectQuarantineSuccess(
+      await releaseQuarantine(context.scope, context.access, row.id),
+    );
+    const saleResult = await completeSale(
+      context.scope,
+      context.access,
+      input,
+    );
+    expect(saleResult.totalPesewas).toBe(1000);
+  });
+
+  it("release does not change quantity_on_hand", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+    const quantityBeforeRelease = await batchQuantity(batch.batchId);
+
+    expectQuarantineSuccess(
+      await releaseQuarantine(context.scope, context.access, row.id),
+    );
+
+    expect(await batchQuantity(batch.batchId)).toBe(quantityBeforeRelease);
+  });
+
+  it("a second release fails without recording another decision", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    expectQuarantineSuccess(
+      await releaseQuarantine(context.scope, context.access, row.id),
+    );
+    const [releasedRow] = await quarantineRows(batch.batchId);
+    if (!releasedRow) throw new Error("expected released quarantine row");
+
+    expectFailure(
+      await releaseQuarantine(context.scope, context.access, row.id),
+      "This quarantine row is not held.",
+    );
+    const rowsAfterSecondRelease = await quarantineRows(batch.batchId);
+    expect(rowsAfterSecondRelease).toHaveLength(1);
+    expect(rowsAfterSecondRelease[0]).toMatchObject({
+      id: row.id,
+      status: "released",
+      decidedBy: context.userId,
+      decidedAt: releasedRow.decidedAt,
+    });
+    expect(
+      (await auditActions(context)).filter(
+        (action) => action === "stock_quarantine.released",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("destroy reduces stock and points the movement at the quarantine row", async () => {
     const context = await createContext();
     const batch = await createBatch(context, 10, shiftedDateString(-1));
@@ -899,6 +1004,68 @@ describe("refunds", () => {
     );
     expect((await quarantineRows(batch.batchId))[0]?.status).toBe("held");
     expect(await batchQuantity(batch.batchId)).toBe(12);
+  });
+
+  it("refuses to destroy an unexpired held unit", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    expectFailure(
+      await destroyQuarantine(context.scope, context.access, row.id),
+      "Only expired units can be destroyed.",
+    );
+    expect((await quarantineRows(batch.batchId))[0]?.status).toBe("held");
+    expect(await batchQuantity(batch.batchId)).toBe(12);
+  });
+
+  it("destroys expired held units with a linked adjustment movement", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10, shiftedDateString(-1));
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    expectQuarantineSuccess(
+      await destroyQuarantine(context.scope, context.access, row.id),
+    );
+
+    expect(await batchQuantity(batch.batchId)).toBe(10);
+    const adjustments = await db
+      .select({
+        quantityDelta: stockMovements.quantityDelta,
+        referenceId: stockMovements.referenceId,
+      })
+      .from(stockMovements)
+      .where(
+        and(
+          eq(stockMovements.batchId, batch.batchId),
+          eq(stockMovements.movementType, "adjustment"),
+        ),
+      );
+    expect(adjustments).toEqual([
+      { quantityDelta: -2, referenceId: row.id },
+    ]);
   });
 
   it("rejects a refund after a void and a void after a refund", async () => {
@@ -1077,5 +1244,45 @@ describe("refunds", () => {
       destroyQuarantine(cashier.scope, cashier.access, row.id),
     )).toBeInstanceOf(ForbiddenError);
     expect((await quarantineRows(batch.batchId))[0]?.status).toBe("held");
+  });
+
+  it("cashier cannot release or destroy and access denials are audited", async () => {
+    const context = await createContext();
+    const batch = await createBatch(context, 10);
+    const sale = await createSaleFixture(context, batch, 2);
+    expectSuccess(
+      await requestRefund(
+        context.scope,
+        context.access,
+        sale.saleId,
+        REASON,
+        true,
+      ),
+    );
+    const [row] = await quarantineRows(batch.batchId);
+    if (!row) throw new Error("expected a quarantine row");
+
+    const cashier = await createContext({
+      organizationId: context.organizationId,
+      branchId: context.branchId,
+      permissions: [PERMISSIONS.saleCreate],
+    });
+
+    expect(
+      await captureError(() =>
+        releaseQuarantine(cashier.scope, cashier.access, row.id),
+      ),
+    ).toBeInstanceOf(ForbiddenError);
+    expect(
+      await captureError(() =>
+        destroyQuarantine(cashier.scope, cashier.access, row.id),
+      ),
+    ).toBeInstanceOf(ForbiddenError);
+    expect((await quarantineRows(batch.batchId))[0]?.status).toBe("held");
+    expect(
+      (await auditActions(context)).filter(
+        (action) => action === "access.denied",
+      ),
+    ).toHaveLength(2);
   });
 });
