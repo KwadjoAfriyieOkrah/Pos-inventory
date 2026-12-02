@@ -8,6 +8,7 @@ import {
 } from "../../../db/schema";
 import { accraToday } from "@/lib/time";
 import { db } from "@/server/db/client";
+import { requireCounterTerminal } from "@/server/auth/terminal";
 import { PERMISSIONS } from "./permissions";
 import { SaleValidationError } from "./sales";
 import {
@@ -123,6 +124,7 @@ export async function recordDailyCashCount(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  await requireCounterTerminal();
   const parsed = countSchema.safeParse(input);
   if (!parsed.success) {
     throw new SaleValidationError("The cash count is invalid.");

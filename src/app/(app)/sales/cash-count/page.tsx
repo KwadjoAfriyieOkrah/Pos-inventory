@@ -5,6 +5,10 @@ import { CashCountForm } from "@/features/sales/CashCountForm";
 import { accraToday } from "@/lib/time";
 import { auth } from "@/server/auth";
 import { loadScope } from "@/server/auth/scope";
+import {
+  COUNTER_TERMINAL_REQUIRED_MESSAGE,
+  getCounterTerminal,
+} from "@/server/auth/terminal";
 import { getDailyCashReport } from "@/server/data/daily-cash";
 import { PERMISSIONS } from "@/server/data/permissions";
 import { can, requireBranch } from "@/server/data/scope";
@@ -44,6 +48,11 @@ async function SignedInCashCount() {
   }
 
   access = await requireBranch(scope, branchId, PERMISSIONS.reportViewBranch);
+  if (!(await getCounterTerminal())) {
+    return (
+      <p className="text-sm text-stone-600">{COUNTER_TERMINAL_REQUIRED_MESSAGE}</p>
+    );
+  }
   const businessDate = accraToday();
   const report = await getDailyCashReport(scope, access, businessDate);
 

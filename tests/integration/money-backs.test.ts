@@ -60,6 +60,17 @@ vi.mock("@/lib/time", async () => await import("../../src/lib/time"));
 vi.mock("@/lib/money", async () => await import("../../src/lib/money"));
 vi.mock("@/lib/sale-number", async () => await import("../../src/lib/sale-number"));
 vi.mock("@/server/db/client", async () => await import("../../src/server/db/client"));
+vi.mock("@/server/auth/terminal", async () => {
+  const actual = await import("../../src/server/auth/terminal");
+  return {
+    ...actual,
+    requireCounterTerminal: async () => ({
+      id: "test-terminal",
+      organizationId: "test-organization",
+      branchId: "test-branch",
+    }),
+  };
+});
 
 let db: DbClient;
 let pool: typeof import("../../src/server/db/client")["pool"];

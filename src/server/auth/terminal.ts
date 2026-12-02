@@ -1,8 +1,19 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { db } from "@/server/db/client";
 import { terminals } from "../../../db/schema/terminals";
+
+export const COUNTER_TERMINAL_REQUIRED_MESSAGE =
+  "Sales are recorded at the counter. Use the registered counter computer.";
+
+export class CounterTerminalRequiredError extends Error {
+  constructor() {
+    super(COUNTER_TERMINAL_REQUIRED_MESSAGE);
+    this.name = "CounterTerminalRequiredError";
+  }
+}
 
 export function hashTerminalToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -31,4 +42,15 @@ export async function resolveTerminal(token: string | undefined) {
     .limit(1);
 
   return terminal ?? null;
+}
+
+export async function getCounterTerminal() {
+  const token = (await cookies()).get("pos_terminal")?.value;
+  return resolveTerminal(token);
+}
+
+export async function requireCounterTerminal() {
+  const terminal = await getCounterTerminal();
+  if (!terminal) throw new CounterTerminalRequiredError();
+  return terminal;
 }

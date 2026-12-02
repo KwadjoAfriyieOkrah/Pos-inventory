@@ -29,6 +29,8 @@ export const LOCK_TIMEOUT_LOGIN_MESSAGE =
 export const UNREGISTERED_TERMINAL_MESSAGE =
   "This device is not registered. Contact the pharmacy owner.";
 
+const UNREGISTERED_DEVICE_KEY = "unregistered-device";
+
 export type LoginReason =
   | "invalid_input"
   | "unregistered_terminal"
@@ -166,11 +168,10 @@ export async function login(input: unknown): Promise<LoginResult> {
     console.error(databaseErrorCode(error));
     return fail("unavailable");
   }
-  if (!terminal) return fail("unregistered_terminal");
-
+  const terminalScopeId = terminal?.id ?? UNREGISTERED_DEVICE_KEY;
   const emailKeyHash = hashKey(email);
-  const terminalKeyHash = hashKey(terminal.id);
-  if (!tryAcquireTerminalAdmission(terminal.id)) {
+  const terminalKeyHash = hashKey(terminalScopeId);
+  if (!tryAcquireTerminalAdmission(terminalScopeId)) {
     return fail("busy");
   }
 
@@ -181,6 +182,13 @@ export async function login(input: unknown): Promise<LoginResult> {
       hash: terminalKeyHash,
     };
     let lockedAuditAttempt = false;
+    const lockedAuditContext = terminal
+      ? {
+          organizationId: terminal.organizationId,
+          branchId: terminal.branchId,
+          terminalId: terminal.id,
+        }
+      : null;
     let reservation: ReservationResult;
 
     try {
@@ -213,15 +221,15 @@ export async function login(input: unknown): Promise<LoginResult> {
 
           if (lockedScope) {
             lockedAuditAttempt = true;
-            await tx.insert(auditEvents).values({
-              organizationId: terminal.organizationId,
-              branchId: terminal.branchId,
-              terminalId: terminal.id,
-              actorUserId: null,
-              action: "auth.login_locked",
-              entityType: "user",
-              payload: { scope: lockedScope },
-            });
+            if (lockedAuditContext) {
+              await tx.insert(auditEvents).values({
+                ...lockedAuditContext,
+                actorUserId: null,
+                action: "auth.login_locked",
+                entityType: "user",
+                payload: { scope: lockedScope },
+              });
+            }
             return { kind: "locked", result: fail("locked") };
           }
 
@@ -258,6 +266,11 @@ export async function login(input: unknown): Promise<LoginResult> {
 
     let user: LoginUser | undefined;
     try {
+      const filters = [eq(users.email, email)];
+      if (terminal) {
+        filters.push(eq(users.organizationId, terminal.organizationId));
+      }
+
       [user] = await authDb
         .select({
           id: users.id,
@@ -268,12 +281,7 @@ export async function login(input: unknown): Promise<LoginResult> {
           isActive: users.isActive,
         })
         .from(users)
-        .where(
-          and(
-            eq(users.email, email),
-            eq(users.organizationId, terminal.organizationId),
-          ),
-        )
+        .where(and(...filters))
         .limit(1);
     } catch (error) {
       console.error(databaseErrorCode(error));
@@ -294,6 +302,15 @@ export async function login(input: unknown): Promise<LoginResult> {
     }
 
     const authenticated = Boolean(user && passwordMatches && user.isActive);
+    const auditContext = terminal
+      ? {
+          organizationId: terminal.organizationId,
+          branchId: terminal.branchId,
+          terminalId: terminal.id,
+        }
+      : user
+        ? { organizationId: user.organizationId, branchId: null, terminalId: null }
+        : null;
 
     // Login is refused when the audit write fails; this is deliberate.
     let finalized = false;
@@ -314,17 +331,15 @@ export async function login(input: unknown): Promise<LoginResult> {
             authenticated ? "succeeded" : "failed",
           );
 
-          if (!authenticated && !user) {
+          if (!authenticated && !user && auditContext) {
             await tx.insert(auditEvents).values({
-              organizationId: terminal.organizationId,
-              branchId: terminal.branchId,
-              terminalId: terminal.id,
+              ...auditContext,
               actorUserId: null,
               action: "auth.login_failed",
               entityType: "user",
               payload: { reason: "unknown_email", attempted_email: email },
             });
-          } else if (!authenticated && user) {
+          } else if (!authenticated && user && auditContext) {
             const reason = !user.isActive
               ? passwordMatches
                 ? "inactive"
@@ -332,20 +347,16 @@ export async function login(input: unknown): Promise<LoginResult> {
               : "bad_password";
 
             await tx.insert(auditEvents).values({
-              organizationId: terminal.organizationId,
-              branchId: terminal.branchId,
-              terminalId: terminal.id,
+              ...auditContext,
               actorUserId: user.id,
               action: "auth.login_failed",
               entityType: "user",
               entityId: user.id,
               payload: { reason },
             });
-          } else if (user) {
+          } else if (user && auditContext) {
             await tx.insert(auditEvents).values({
-              organizationId: terminal.organizationId,
-              branchId: terminal.branchId,
-              terminalId: terminal.id,
+              ...auditContext,
               actorUserId: user.id,
               action: "auth.login_succeeded",
               entityType: "user",
@@ -379,6 +390,6 @@ export async function login(input: unknown): Promise<LoginResult> {
       },
     };
   } finally {
-    releaseTerminalAdmission(terminal.id);
+    releaseTerminalAdmission(terminalScopeId);
   }
 }

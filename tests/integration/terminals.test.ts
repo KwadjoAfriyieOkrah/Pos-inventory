@@ -40,8 +40,6 @@ type LoginAction = typeof import("../../src/app/(auth)/login/actions")["loginAct
 const TEST_PASSWORD = "correct horse battery staple";
 const ROLLBACK = Symbol("rollback");
 const INVALID_CODE_MESSAGE = "Registration code is not valid.";
-const UNREGISTERED_TERMINAL_MESSAGE =
-  "This device is not registered. Contact the pharmacy owner.";
 
 let branchCodeSequence = 0;
 
@@ -492,10 +490,10 @@ describe("terminals", () => {
     });
   });
 
-  it("login without terminal cookie is refused and writes no audit row", async () => {
+  it("login action no longer refuses an unregistered device", async () => {
     await withRollback(async (tx) => {
       harness.cookieToken = undefined;
-      const organizationId = await insertOrganization(tx);
+      await insertOrganization(tx);
 
       const result = await loginAction(
         { error: null },
@@ -507,12 +505,7 @@ describe("terminals", () => {
         })(),
       );
 
-      expect(result).toEqual({ error: UNREGISTERED_TERMINAL_MESSAGE });
-      const rows = await tx
-        .select()
-        .from(auditEvents)
-        .where(eq(auditEvents.organizationId, organizationId));
-      expect(rows).toHaveLength(0);
+      expect(result).toEqual({ error: "Email or password is incorrect" });
     });
   });
 

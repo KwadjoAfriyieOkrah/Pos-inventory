@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { auth } from "@/server/auth";
 import { loadScope } from "@/server/auth/scope";
+import { getCounterTerminal } from "@/server/auth/terminal";
 import { accraToday } from "@/lib/time";
 import {
   getSaleDetail,
@@ -178,6 +179,8 @@ async function SignedInSalesHistory({
     }
   }
 
+  const counterTerminalAvailable = (await getCounterTerminal()) !== null;
+
   return (
     <SalesHistory
       cashiers={cashiers}
@@ -194,6 +197,7 @@ async function SignedInSalesHistory({
             backHref={historyHref(filters)}
             branchId={selectedRow.branchId}
             canRequestVoid={can(scope, selectedRow.branchId, PERMISSIONS.saleCreate)}
+            counterTerminalAvailable={counterTerminalAvailable}
             detail={detail}
             saleId={selectedRow.saleId}
           />

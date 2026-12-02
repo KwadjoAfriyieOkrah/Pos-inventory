@@ -39,8 +39,6 @@ const WRONG_PASSWORD = "wrong horse battery staple";
 const ERROR_MESSAGE = "Email or password is incorrect";
 
 let branchCodeSequence = 0;
-const UNREGISTERED_TERMINAL_MESSAGE =
-  "This device is not registered. Contact the pharmacy owner.";
 
 const harness = vi.hoisted(() => ({
   cookieToken: undefined as string | undefined,
@@ -340,21 +338,32 @@ describe("login", () => {
     expect((rows[0].payload as { reason?: string }).reason).toBe("unknown_email");
   });
 
-  it("login without the pos_terminal cookie is refused and writes no audit row", async () => {
+  it("staff sign in from an unregistered device succeeds", async () => {
     const context = await createContext();
     harness.cookieToken = undefined;
 
-    const result = await loginAction(
-      { error: null },
-      formFor(emailFor("nobody"), TEST_PASSWORD),
-    );
+    const result = await login({
+      email: context.email,
+      password: TEST_PASSWORD,
+    });
 
-    expect(result).toEqual({ error: UNREGISTERED_TERMINAL_MESSAGE });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.user.email).toBe(context.email);
+    }
+
     const rows = await db
       .select()
       .from(auditEvents)
-      .where(eq(auditEvents.organizationId, context.organizationId));
-    expect(rows).toHaveLength(0);
+      .where(
+        and(
+          eq(auditEvents.organizationId, context.organizationId),
+          eq(auditEvents.action, "auth.login_succeeded"),
+        ),
+      );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].terminalId).toBeNull();
+    expect(rows[0].branchId).toBeNull();
   });
 
   it("wrong password writes one bad_password audit row without credentials", async () => {

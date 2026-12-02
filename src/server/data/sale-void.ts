@@ -13,6 +13,7 @@ import {
 } from "../../../db/schema";
 import { accraToday } from "@/lib/time";
 import { db } from "@/server/db/client";
+import { requireCounterTerminal } from "@/server/auth/terminal";
 import { PERMISSIONS } from "./permissions";
 import {
   requireBranch,
@@ -225,6 +226,7 @@ export async function requestVoid(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  await requireCounterTerminal();
 
   try {
     return await db.transaction(async (tx) => {
@@ -336,6 +338,7 @@ export async function requestRefund(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  await requireCounterTerminal();
 
   if (confirmedAtCounter !== true) {
     return {

@@ -13,12 +13,14 @@ const createdAtFormatter = new Intl.DateTimeFormat("en-GH", {
 export function SaleDetail({
   branchId,
   canRequestVoid,
+  counterTerminalAvailable,
   detail,
   saleId,
   backHref,
 }: {
   branchId: string;
   canRequestVoid: boolean;
+  counterTerminalAvailable: boolean;
   detail: SaleDetailData;
   saleId: string;
   backHref: string;
@@ -166,13 +168,20 @@ export function SaleDetail({
       </div>
 
       {canRequestVoid ? (
-        <>
-          <RequestVoidForm branchId={branchId} saleId={saleId} />
-          <div className="mt-5 border-t border-stone-200 pt-4">
-            <h3 className="text-sm font-semibold">Refund at the counter</h3>
-            <RequestRefundForm branchId={branchId} saleId={saleId} />
-          </div>
-        </>
+        counterTerminalAvailable ? (
+          <>
+            <RequestVoidForm branchId={branchId} saleId={saleId} />
+            <div className="mt-5 border-t border-stone-200 pt-4">
+              <h3 className="text-sm font-semibold">Refund at the counter</h3>
+              <RequestRefundForm branchId={branchId} saleId={saleId} />
+            </div>
+          </>
+        ) : (
+          <p className="mt-5 border-t border-stone-200 pt-4 text-sm text-stone-600">
+            Sales are recorded at the counter. Use the registered counter
+            computer.
+          </p>
+        )
       ) : null}
 
       <p className="mt-5 border-t border-stone-200 pt-4 text-xs text-stone-500">

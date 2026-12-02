@@ -14,6 +14,7 @@ import { accraToday } from "@/lib/time";
 import { toPesewas } from "@/lib/money";
 import { nextSaleNumber } from "@/lib/sale-number";
 import { db } from "@/server/db/client";
+import { requireCounterTerminal } from "@/server/auth/terminal";
 import { PERMISSIONS } from "./permissions";
 import { sellableQuantitySql } from "./sellable";
 import {
@@ -178,6 +179,7 @@ export async function completeSale(
   input: CompleteSaleInput,
 ): Promise<CompleteSaleResult> {
   access = await requireBranch(scope, access.branchId, PERMISSIONS.saleCreate);
+  await requireCounterTerminal();
 
   const key = z
     .string()

@@ -11,6 +11,7 @@ import {
 } from "../../../db/schema";
 import { accraToday } from "@/lib/time";
 import { db } from "@/server/db/client";
+import { requireCounterTerminal } from "@/server/auth/terminal";
 import { PERMISSIONS } from "./permissions";
 import { SaleValidationError } from "./sales";
 import {
@@ -143,6 +144,7 @@ export async function recordCashMoneyBack(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  await requireCounterTerminal();
   const occurredAt = new Date(input.occurredAt);
   // A date mismatch is an entry error the pharmacist fixes now, not a suspicious match, so it is rejected rather than flagged.
   if (accraToday(occurredAt) !== accraToday()) {
@@ -254,6 +256,7 @@ export async function recordMomoMoneyBack(
     access.branchId,
     PERMISSIONS.saleCreate,
   );
+  await requireCounterTerminal();
   const occurredAt = new Date(input.occurredAt);
   // A date mismatch is an entry error the pharmacist fixes now, not a suspicious match, so it is rejected rather than flagged.
   if (accraToday(occurredAt) !== accraToday()) {
