@@ -15,6 +15,7 @@ export * from "./roles";
 export * from "./sale-money-backs";
 export * from "./sale-voids";
 export * from "./sales";
+export * from "./staff-invitations";
 export * from "./stock-movements";
 export * from "./stock-quarantine";
 export * from "./terminal-registration-codes";
